@@ -1,0 +1,40 @@
+name: wi-label
+
+# ADR 0002 on kind, Kubernetes 1.36, with the real Workload ID webhook and the
+# real operator chart: tests/wi-label/run.sh (W1-W5). Cost 0.
+on:
+  push:
+    branches: [main]
+    paths: [gitops/platform/**, tests/wi-label/**, tests/session/model.yaml, ci/versions.env, .github/workflows/wi-label.yml]
+  pull_request:
+    paths: [gitops/platform/**, tests/wi-label/**, tests/session/model.yaml, ci/versions.env, .github/workflows/wi-label.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wi-label-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wi-label:
+    name: workload identity label on kind (W1-W5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (ci/versions.env, SHA-256 checked)
+        run: bash ci/install-tools.sh
+      - name: W1-W5
+        run: bash tests/wi-label/run.sh
+      - name: State on failure
+        if: failure()
+        run: |
+          export PATH="$PWD/.ci-bin:$PATH"
+          kubectl get pods -A -o wide || true
+          kubectl get mutatingadmissionpolicies,mutatingadmissionpolicybindings,mutatingwebhookconfigurations || true
+          kubectl -n wi-test get pods -o yaml | head -200 || true
+          kubectl -n vllm-operator-system logs deploy/vcso-vllm-coldstart-operator --tail=50 || true

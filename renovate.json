@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": true,
+  "terraform": {"enabled": true},
+  "packageRules": [
+    {
+      "description": "Kubernetes minor moves only with a release tag (the session's upgrade), never by Renovate",
+      "matchFileNames": ["variables.tf"],
+      "enabled": false
+    }
+  ]
+}

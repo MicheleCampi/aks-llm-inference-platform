@@ -1,0 +1,49 @@
+# ADR 0002. The Workload ID webhook of AKS mutates only pods labelled
+# azure.workload.identity/use=true (its objectSelector), and the operator
+# builds the model's pods from the VllmService with labels of its own: there
+# is no field to add one. This policy adds the label at admission, in the API
+# server, to the pods that run as a model reader account. It is a native
+# MutatingAdmissionPolicy (stable and on by default since Kubernetes 1.36):
+# no Kyverno, no webhook server to run. tests/wi-label proves on kind, with
+# the real webhook and the real operator, that the webhook sees the label
+# (the token is projected and AZURE_* set), and that without this policy it
+# does not.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: workload-identity-label
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  # Only accounts named *-model-reader: the one identity binding of this
+  # platform (models.tf). Other pods are left as they are.
+  matchConditions:
+    - name: model-reader-account
+      expression: "has(object.spec.serviceAccountName) && object.spec.serviceAccountName.endsWith('-model-reader')"
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          Object{
+            metadata: Object.metadata{
+              labels: {"azure.workload.identity/use": "true"}
+            }
+          }
+---
+# Only in namespaces that opt in (the model namespace, tests/session/model.yaml).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: workload-identity-label
+spec:
+  policyName: workload-identity-label
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        platform.michelecampi.dev/workload-identity: enabled

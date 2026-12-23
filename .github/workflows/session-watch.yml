@@ -1,0 +1,59 @@
+name: session-watch
+
+# The session's recorder (scripts/session-watch.sh): state every 30 s, the
+# probe's lines every 60 s, uploaded as an artifact at the end. Dispatched
+# right after apply, approved like apply (environment azure-live), read-only
+# in the cluster (bootstrap/ role aks-llm-session-watcher).
+on:
+  workflow_dispatch:
+    inputs:
+      session:
+        description: Cost session id, e.g. Z-001
+        required: true
+      minutes:
+        description: Stop after this many minutes at the latest (the session's limit)
+        required: true
+        default: "180"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    environment: azure-live
+    timeout-minutes: 200
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      SESSION: ${{ inputs.session }}
+      MINUTES: ${{ inputs.minutes }}
+    steps:
+      - name: Guard
+        run: |
+          [[ "$SESSION" =~ ^Z-[0-9]{3}$ ]] && [ "$SESSION" != Z-000 ] || { echo "::error::session must be Z-001 or later"; exit 1; }
+          [[ "$MINUTES" =~ ^[0-9]{1,3}$ ]] && [ "$MINUTES" -le 190 ] || { echo "::error::minutes is 1-190"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (ci/versions.env, SHA-256 checked)
+        run: bash ci/install-tools.sh
+      - name: Watch
+        env:
+          OUT: ${{ runner.temp }}/watch
+        run: bash scripts/session-watch.sh
+      - name: Upload the record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: session-${{ inputs.session }}-watch
+          path: ${{ runner.temp }}/watch
+          retention-days: 90
