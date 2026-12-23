@@ -31,8 +31,8 @@ run "cluster_defaults" {
     error_message = "Free tier: no control plane charge for a session of hours."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.36" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.36" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.36"
-    error_message = "Control plane and both pools start on 1.36; the in-place upgrade moves all three."
+    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.37" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.37" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.37"
+    error_message = "Control plane and both pools are on this release's minor, 1.37 since v0.2.0."
   }
   assert {
     condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == null && azurerm_kubernetes_cluster.this.node_os_upgrade_channel == "None"
@@ -127,11 +127,11 @@ run "model_reader_identity" {
 run "version_moves_all_three" {
   command = plan
   variables {
-    kubernetes_version = "1.37"
+    kubernetes_version = "1.36"
   }
 
   assert {
-    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.37" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.37" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.37"
+    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.36" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.36" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.36"
     error_message = "One variable moves control plane and pools: the release tag is the upgrade."
   }
 }

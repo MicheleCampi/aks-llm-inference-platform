@@ -17,7 +17,7 @@ variable "resource_group_name" {
 variable "kubernetes_version" {
   description = "Kubernetes minor version of the control plane and of both node pools. A minor alias: AKS picks its latest GA patch. Moved by a release tag, never by hand (v0.1.0 = 1.36, v0.2.0 = 1.37: that move is the in-place upgrade of the session)."
   type        = string
-  default     = "1.36"
+  default     = "1.37"
 
   validation {
     condition     = can(regex("^1\\.[0-9]{2}$", var.kubernetes_version))
