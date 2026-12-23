@@ -31,8 +31,8 @@ run "cluster_defaults" {
     error_message = "Free tier: no control plane charge for a session of hours."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.36" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.36"
-    error_message = "Control plane and node pool are on this release's minor: 1.36, moved to 1.37 by v0.4.0."
+    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.37" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.37"
+    error_message = "Control plane and node pool are on this release's minor, 1.37 since v0.4.0."
   }
   assert {
     condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == null && azurerm_kubernetes_cluster.this.node_os_upgrade_channel == "None"
