@@ -15,9 +15,17 @@ variable "location" {
 }
 
 variable "github_repository" {
-  description = "owner/name, exactly as GitHub writes it in the OIDC token's sub claim (Entra compares it case-sensitively)."
+  # Repositories created after 2026-07-15 carry the owner's and the
+  # repository's numeric ids in the sub claim, so that a deleted and re-created
+  # name is not trusted. Both ids are public (gh api repos/OWNER/NAME).
+  description = "owner@owner_id/name@repository_id, exactly as GitHub writes it in the OIDC token's sub claim (Entra compares it case-sensitively)."
   type        = string
-  default     = "MicheleCampi/aks-llm-inference-platform"
+  default     = "MicheleCampi@215741962/aks-llm-inference-platform@1508710204"
+
+  validation {
+    condition     = can(regex("^[^/@]+@[0-9]+/[^/@]+@[0-9]+$", var.github_repository))
+    error_message = "Use owner@owner_id/name@repository_id."
+  }
 }
 
 variable "budget_amount" {

@@ -158,7 +158,7 @@ optim-dev, one line:
 
 Approve both in the Actions page (the apply first: that minute is T0, then
 print the clock). The apply job prints `sub: repo:...:environment:azure-live`;
-if Entra refuses the login (AADSTS70021), the subject differs from the
+if Entra refuses the login (AADSTS700213), the subject differs from the
 federated credential's: stop, record, nothing was created.
 
 ## 2. Platform (by apply + 35 min)
