@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Read-only checks of the subscription before any spend (runbook section 0),
 # from Azure Cloud Shell (Bash). Changes nothing. One line per check.
+#   offer    free trial or pay-as-you-go, and the spending limit (printed, not judged)
+#   provider the resource providers the reads below need are registered (a
+#            new subscription has none: without them the quota list is empty)
 #   region   the VM size can be deployed in the region (new subscriptions
 #            are sometimes kept out of some regions)
 #   quota    free vCPUs for the session's peak: 3 nodes + 1 surge node = 8
@@ -17,14 +20,27 @@ res() { if [ "$1" = ok ]; then echo "PASS $2"; pass=$((pass + 1)); else echo "FA
 
 echo "subscription: $(az account show --query '{name:name,state:state}' -o tsv 2>/dev/null | tr '\t' ' ')"
 
+az rest --method get --url "/subscriptions/$(az account show --query id -o tsv)?api-version=2022-12-01" \
+  --query '{offer:subscriptionPolicies.quotaId,spendingLimit:subscriptionPolicies.spendingLimit}' -o tsv 2>/dev/null \
+  | awk -F'\t' '{print "offer: " $1 ", spending limit: " $2}'
+
+for p in Microsoft.Compute Microsoft.ContainerService; do
+  s=$(az provider show -n "$p" --query registrationState -o tsv 2>/dev/null)
+  if [ "$s" = Registered ]; then res ok "provider: $p"
+  else res no "provider: $p is ${s:-unknown} (free: az provider register -n $p --wait)"; fi
+done
+
 r=$(az vm list-skus -l "$LOC" --size "$SIZE" --resource-type virtualMachines --query "[?name=='$SIZE'].restrictions | [0]" -o json 2>/dev/null)
 if [ "$r" = "[]" ]; then res ok "region: $SIZE deployable in $LOC"; else res no "region: $SIZE in $LOC restricted or absent: $r (try swedencentral)"; fi
 
+quota_lines=0
 while IFS=$'\t' read -r name used limit; do
+  quota_lines=$((quota_lines + 1))
   free=$((limit - used))
   if [ "$free" -ge "$NEED_VCPU" ]; then res ok "quota: $name $used/$limit, $free free (need $NEED_VCPU)"
   else res no "quota: $name $used/$limit, $free free, need $NEED_VCPU (runbook 0: quota request, or the no-surge fallback)"; fi
 done < <(az vm list-usage -l "$LOC" --query "[?name.value=='cores' || name.value=='standardDSv5Family'].[name.value,currentValue,limit]" -o tsv 2>/dev/null)
+[ "$quota_lines" = 2 ] || res no "quota: $quota_lines of 2 lines read (Total Regional and DSv5 family): the quota is unknown, not free"
 
 v=$(az aks get-versions -l "$LOC" -o json 2>/dev/null)
 for m in 1.36 1.37; do

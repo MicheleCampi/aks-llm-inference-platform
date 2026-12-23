@@ -1,8 +1,8 @@
 # Session Z-001: the EKS A-030 upgrade test, on AKS
 
 Written 2026-12-23, before any Azure account exists. Budget: platform-notes
-BUDGET, Azure section, line Z-001 (proposed cap 5 USD, **at most 3 h 00 min
-from the apply approval**); nothing below runs before it is approved.
+BUDGET, Azure section, line Z-001: cap 5 USD, **at most 3 h 00 min from the
+apply approval**, approved by the owner on 2026-12-23.
 
 Two releases, both tagged before the session:
 
@@ -105,7 +105,7 @@ Bash, "No storage account required".
 
 0b. **Repository in Cloud Shell**:
 
-    git clone https://github.com/MicheleCampi/aks-llm-inference-platform ~/aks && cd ~/aks && git checkout v0.1.0
+    git clone https://github.com/MicheleCampi/aks-llm-inference-platform ~/aks && cd ~/aks
 
 0c. **Preflight** (read-only):
 
@@ -113,8 +113,13 @@ Bash, "No storage account required".
 
 Every line PASS. On FAIL:
 - *region*: run it again with `swedencentral`, and use that region in 0d.
-- *quota* below 8 vCPU free: the free account may not allow a quota
-  request; upgrading to pay-as-you-go keeps the remaining credit, then
+- *provider*: run the free command it prints, then the preflight again.
+- *quota* below 8 vCPU free: expected on a free trial. Its quota cannot be
+  raised ([limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)),
+  and a Microsoft answer of 2020 gives 4 vCPU as its total. Upgrading to
+  pay-as-you-go keeps the remaining credit but **ends the spending limit**:
+  from there only the teardown bounds the cost, so it is the owner's
+  decision. Then
   portal > Quotas > Compute > "Standard DSv5 Family vCPUs" and "Total
   Regional vCPUs" to 10. The no-surge fallback (`model_pool_max_surge=0`)
   still needs 6 vCPU plus 2 for the system pool's surge, and changes H5:
