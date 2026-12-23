@@ -9,7 +9,7 @@ spec:
     repoURL: https://github.com/MicheleCampi/aks-llm-inference-platform
     # A release tag (scripts/bootstrap-gitops.sh sets it to the tag the
     # cluster was applied from), never a branch.
-    targetRevision: v0.3.0
+    targetRevision: v0.4.0
     path: gitops/apps
   destination:
     server: https://kubernetes.default.svc

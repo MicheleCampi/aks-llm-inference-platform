@@ -165,7 +165,7 @@ federated credential's: stop, record, nothing was created.
 
 Cloud Shell, after the apply job is green:
 
-    cd ~/aks && git checkout -q v0.3.0 && scripts/bootstrap-gitops.sh v0.3.0
+    [ -d ~/aks ] || git clone -q https://github.com/MicheleCampi/aks-llm-inference-platform ~/aks; cd ~/aks && git fetch -q --tags origin && git checkout -q v0.3.0 && scripts/bootstrap-gitops.sh v0.3.0
 
 Expected last line: `DONE: platform Healthy at v0.3.0`.
 
