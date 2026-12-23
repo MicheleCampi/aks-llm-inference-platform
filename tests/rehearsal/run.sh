@@ -10,14 +10,16 @@
 # CPU that AKS's own kube-system pods request.
 #
 #   R1 fit      tests/session/model.yaml: 2 replicas Ready on node a
-#   R2 rollout  the rolling update of runbook section 4: 0 failed requests
-#   R3 upgrade  uncordon b, drain a, then drain b back to a: 0 failed requests
-#   R4 memory   peak memory of a replica under its 4Gi limit, with 10 % spare
+#   R2 upgrade  uncordon b, drain a, then drain b back to a: 0 failed requests
+#   R3 stable   no replica restarted at any point (vLLM out of memory exits 1
+#               and restarts, so a restart is the sign of a node too small)
 #
+# No rolling update: it needs a third replica on the node, 18Gi of 16
+# (ADR 0004).
 # Not rehearsed: the control plane upgrade, az:// weights and Workload ID
 # (here the weights come from the Hub), Azure's disks and network. The CPU is
 # the runner's, so its latencies are not a forecast for Azure.
-# Exit 0 only if all four hold.
+# Exit 0 only if all three hold.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . ci/versions.env
@@ -96,6 +98,8 @@ kubectl apply -f "$OUT/model.yaml" >/dev/null
 t0=$(date +%s)
 while [ "$(ready)" != 2 ] && [ $(($(date +%s) - t0)) -lt 600 ]; do
   say "model: $(kubectl -n $NS get pods -l app=qwen-0-5b-cpu --no-headers 2>/dev/null | awk '{print $2"/"$3"/r"$4}' | paste -sd' ')"; sleep 15
+  # Crash-looping: no reason to wait the 10 minutes out.
+  [ "$(kubectl -n $NS get pods -l app=qwen-0-5b-cpu -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)" -lt 2 ] || break
 done
 check "R1 two replicas Ready on node a ($(($(date +%s) - t0)) s)" \
   "$(ready) $(kubectl -n $NS get pods -l app=qwen-0-5b-cpu -o jsonpath='{.items[*].spec.nodeName}' | tr ' ' '\n' | sort -u | paste -sd,)" "2 $A"
@@ -106,44 +110,37 @@ kubectl -n $NS rollout status deploy/probe --timeout=180s >/dev/null
 # The probe pods are evicted too: their lines are collected while they live.
 ( while true; do kubectl -n $NS logs -l app=probe --since=60s --tail=-1 >> "$OUT/raw.jsonl" 2>/dev/null; sleep 5; done ) & COLLECT=$!
 trap 'kill $COLLECT 2>/dev/null || true' EXIT
-peak=0
-mem() { # highest memory.peak seen in any live replica, bytes
+restarts=0
+seen() { # highest restart count seen in any live replica
   local v
-  for p in $(kubectl -n $NS get pods -l app=qwen-0-5b-cpu --field-selector=status.phase=Running -o name); do
-    v=$(kubectl -n $NS exec "$p" -- cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)
-    [ "${v:-0}" -gt "$peak" ] && peak=$v
+  for v in $(kubectl -n $NS get pods -l app=qwen-0-5b-cpu -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}'); do
+    [ "$v" -gt "$restarts" ] && restarts=$v
   done; true
 }
-S0=$(now); sleep 90; S1=$(now); mem
+S0=$(now); sleep 90; S1=$(now); seen
 say "steady state done"
 
-kubectl -n $NS patch vllmservice qwen-0-5b-cpu --type json -p '[{"op":"add","path":"/spec/env/-","value":{"name":"Z001_ROLLOUT","value":"1"}}]' >/dev/null
-for _ in $(seq 1 30); do grep -q Z001_ROLLOUT <<<"$(kubectl -n $NS get deploy qwen-0-5b-cpu -o yaml)" && break; sleep 1; done
-kubectl -n $NS rollout status deploy/qwen-0-5b-cpu --timeout=600s | tail -1 || fails=$((fails + 1))
-sleep 45; mem; R1=$(now)
-
-U0=$R1
+U0=$(now)
 kubectl uncordon "$B" >/dev/null
 drain() {
   say "drain $1"
   kubectl drain "$1" --ignore-daemonsets --delete-emptydir-data --timeout=900s >"$OUT/drain-$1.log" 2>&1 || { say "drain $1 failed"; tail -5 "$OUT/drain-$1.log"; fails=$((fails + 1)); }
   kubectl -n $NS rollout status deploy/qwen-0-5b-cpu --timeout=600s | tail -1
-  mem
+  seen
 }
 drain "$A"; kubectl uncordon "$A" >/dev/null; drain "$B"
-sleep 45; U1=$(now)
+sleep 45; U1=$(now); seen
 kill $COLLECT 2>/dev/null || true
 kubectl -n $NS logs -l app=probe --since=60s --tail=-1 >> "$OUT/raw.jsonl" || true
 sort -u "$OUT/raw.jsonl" > "$OUT/probe.jsonl"
 
 count() { jq -rs --arg a "$1" --arg b "$2" '[.[] | select(.code != null and .t >= $a and .t <= $b)] | "\(length) requests, \(map(select(.code != 200)) | length) failed"' "$OUT/probe.jsonl"; }
-for w in "S0 $S0 $S1" "R1 $S1 $R1" "U1 $U0 $U1"; do
+for w in "S0 $S0 $S1" "U1 $U0 $U1"; do
   read -r name from to <<<"$w"
   echo "== $name $from $to"; python3 scripts/gameday-sli.py "$OUT/probe.jsonl" --from "$from" --to "$to" || true
 done
-r=$(count "$S1" "$R1"); check "R2 rolling update: $r" "${r#*, }" "0 failed"
-u=$(count "$U0" "$U1"); check "R3 drain to the surge node and back: $u" "${u#*, }" "0 failed"
-[ "${r%% *}" -gt 0 ] && [ "${u%% *}" -gt 0 ] || { say "FAIL: a window without requests proves nothing"; fails=$((fails + 1)); }
-check "R4 peak memory of a replica: $((peak / 1048576)) MiB, at most 3686" "$([ "$peak" -gt 0 ] && [ "$peak" -le 3865470566 ] && echo yes || echo no)" "yes"
+u=$(count "$U0" "$U1"); check "R2 drain to the surge node and back: $u" "${u#*, }" "0 failed"
+[ "${u%% *}" -gt 0 ] || { say "FAIL: a window without requests proves nothing"; fails=$((fails + 1)); }
+check "R3 restarts of a replica" "$restarts" "0"
 kubectl -n $NS get pods -o wide
-if [ "$fails" = 0 ]; then say "ALL PASS (R1-R4)"; else say "$fails FAILED"; exit 1; fi
+if [ "$fails" = 0 ]; then say "ALL PASS (R1-R3)"; else say "$fails FAILED"; exit 1; fi

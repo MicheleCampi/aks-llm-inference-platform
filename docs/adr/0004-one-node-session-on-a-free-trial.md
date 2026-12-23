@@ -25,17 +25,22 @@ Option 2. One system pool of one Standard_E2s_v5 (2 vCPU, 16 GB), without the
 separate model pool does not fit: a system pool cannot use maxUnavailable, so
 its upgrade always needs a surge node, and system 2 + model 2 + surge 2 = 6.
 
-- 16 GB, not 8: two replicas, and a third during a rolling update.
-- The replicas request 200m CPU and 4Gi. The operator sets no CPU limit, so
-  they still use what the node has.
+- 16 GB, not 8: two replicas of 6Gi. The model needs it: at 4Gi vLLM exits
+  while loading (rehearsal of 2026-12-23), as in the EKS repository's
+  evidence of 2026-12-02.
+- The replicas request 200m CPU. The operator sets no CPU limit, so they
+  still use what the node has.
+- **No rolling update of the model (G1 of A-030)**: the operator starts the
+  new replica first, and a third 6Gi replica does not fit 16 GB. The
+  upgrade (G2) does not need it: AKS brings a second node.
 - `model_node_count = 2` brings back the layout of ADR 0001.
 - Sweden Central: Italy North does not offer the v5 sizes to this
   subscription.
 
 ## Consequences
 
-- **Still measured**: failed requests in a rolling update and in the in-place
-  upgrade 1.36 -> 1.37, time per phase, weights through Workload ID, cost.
+- **Still measured**: failed requests in the in-place upgrade
+  1.36 -> 1.37, time per phase, weights through Workload ID, cost.
 - **No longer comparable with EKS**: p95 (two replicas share 2 vCPU),
   behaviour across zones, isolation of the probe from the node it measures.
   When the node is drained the probe moves too, and leaves a gap.

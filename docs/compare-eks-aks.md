@@ -22,8 +22,7 @@ is decided, so it can be checked and explained.
 
 | | EKS A-030 (2026-12-05) | AKS Z-001 |
 |---|---|---|
-| Failed requests, G1 + upgrade | 0 of 350 | |
-| p95 R1 / p95 S0 (each cluster against itself) | H2 held | |
+| Failed requests | 0 of 350 (rolling update + upgrade) | (upgrade only, ADR 0004) |
 | Control plane 1.36 -> 1.37 | ~7 min (17:55 -> 18:01:54 ACTIVE) | |
 | Model nodes on 1.37 | ~13 min (drift, D1) | |
 | Weight load per pod | 4.3-5.2 s from S3 | |

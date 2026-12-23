@@ -2,8 +2,9 @@
 # same image, same revision, same vLLM settings, 2 replicas. Changed for AKS:
 # where the weights are and the identity that reads them. Changed for a free
 # trial's 4 vCPU (ADR 0004): both replicas on one node, so no zone spread, and
-# requests of 200m CPU and 4Gi instead of 1 CPU and 6Gi. The operator sets no
-# CPU limit, so a replica may still use the whole node.
+# a CPU request of 200m instead of 1. The operator sets no CPU limit, so a
+# replica may still use the whole node. Memory stays 6Gi: at 4Gi vLLM exits
+# while loading (first run of tests/rehearsal).
 # Two values are account-specific and never committed: render.sh reads them
 # with az and fills __MODEL_READER_CLIENT_ID__ and __MODELS_STORAGE_ACCOUNT__.
 # Apply: tests/session/render.sh | kubectl apply -f -
@@ -60,7 +61,7 @@ spec:
   image: docker.io/vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea0e78377c16e1c54d328e6a39134d62ea6c88374fd6bebe2918977a35
   gpu: 0
   cpu: 200m
-  memory: 4Gi
+  memory: 6Gi
   healthPath: /health
   extraArgs: ["--load-format", "runai_streamer", "--served-model-name", "Qwen/Qwen2.5-0.5B-Instruct", "--max-model-len", "2048", "--dtype", "bfloat16"]
   env:

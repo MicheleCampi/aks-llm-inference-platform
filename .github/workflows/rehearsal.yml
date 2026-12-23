@@ -1,7 +1,7 @@
 name: rehearsal
 
 # The one-node session on kind with the real vLLM image and the real operator:
-# tests/rehearsal/run.sh (R1-R4, ADR 0004). Cost 0.
+# tests/rehearsal/run.sh (R1-R3, ADR 0004). Cost 0.
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   rehearsal:
-    name: one-node session on kind (R1-R4)
+    name: one-node session on kind (R1-R3)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned tools (ci/versions.env, SHA-256 checked)
         run: bash ci/install-tools.sh
-      - name: R1-R4
+      - name: R1-R3
         run: bash tests/rehearsal/run.sh
       - name: State on failure
         if: failure()
@@ -37,5 +37,6 @@ jobs:
           kubectl get pods -A -o wide || true
           kubectl describe nodes | grep -A8 'Allocated resources' || true
           kubectl -n inference-test describe pods -l app=qwen-0-5b-cpu | tail -80 || true
-          kubectl -n inference-test logs -l app=qwen-0-5b-cpu --tail=40 --prefix || true
+          sudo dmesg | grep -iE 'out of memory|oom' | tail -10 || true
+          for p in $(kubectl -n inference-test get pods -l app=qwen-0-5b-cpu -o name); do kubectl -n inference-test logs "$p" --previous --tail=-1 2>/dev/null | grep -iE 'error|memory' | head -20; done || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
