@@ -37,7 +37,7 @@ check you can run.
 | CI identity | GitHub OIDC into two Entra applications, Contributor on one resource group | GitHub OIDC into IAM roles |
 | People | Entra ID + Azure RBAC for Kubernetes, local admin account off | IAM access entries |
 | Upgrade | `kubernetes_version` moved by a release tag: control plane, then the node (surge 1, PDB minAvailable 1) | control plane and system node group by Terraform, model nodes by Karpenter drift |
-| Probe and SLIs | the EKS probe and `gameday-sli.py`, unchanged but for a preferred anti-affinity | same |
+| Probe and SLIs | the EKS probe and `gameday-sli.py`, with 8 tokens per request instead of 32 and a preferred anti-affinity | same |
 
 What differs, and why, is in the [ADRs](docs/adr/) and in
 [docs/compare-eks-aks.md](docs/compare-eks-aks.md).

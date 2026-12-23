@@ -44,6 +44,9 @@ its upgrade always needs a surge node, and system 2 + model 2 + surge 2 = 6.
 - **No longer comparable with EKS**: p95 (two replicas share 2 vCPU),
   behaviour across zones, isolation of the probe from the node it measures.
   When the node is drained the probe moves too, and leaves a gap.
+- The probe asks for 8 tokens, not 32: with 32 the node missed the latency
+  objective before any upgrade, and 8 of 56 requests failed while a replica
+  loaded next to the one serving (rehearsal of 2026-12-23).
 - AKS documentation recommends more for a system pool (one page asks for two
   nodes and 4 vCPU, the restricted-sizes page for 2 vCPU). If AKS refuses the
   size at creation, the session stops there and that is the result.

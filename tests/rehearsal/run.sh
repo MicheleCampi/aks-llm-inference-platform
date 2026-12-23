@@ -153,6 +153,8 @@ for w in "S0 $S0 $S1" "U1 $U0 $U1"; do
   read -r name from to <<<"$w"
   echo "== $name $from $to"; python3 scripts/gameday-sli.py "$OUT/probe.jsonl" --from "$from" --to "$to" || true
 done
+echo "== requests not answered with 200 (t, code, seconds, pod)"
+jq -r 'select(.code != null and .code != 200) | "\(.t) \(.code) \(.s) \(.p)"' "$OUT/probe.jsonl"
 u=$(count "$U0" "$U1"); check "R2 drain to the surge node and back: $u" "${u#*, }" "0 failed"
 # The longest time without a request sent, window edges included: a drain
 # nobody measured is not a drain without failures.

@@ -3,7 +3,12 @@
 # pod), so scripts/gameday-sli.py (copied from eks) reads it unchanged and the
 # numbers compare with EKS live A-030. Two pods, PDB minAvailable 1, about one
 # request every 7.5 s in total.
-# One change: the anti-affinity is preferred, not required. The AKS system
+# First change: 8 tokens per request, not 32. Two replicas share one 2 vCPU node
+# (ADR 0004); at 32 tokens the steady state already missed the 8 s objective
+# (6 of 10 requests, rehearsal of 2026-12-23), so failures in the upgrade would
+# have measured a node too small and not the upgrade. Changed before the
+# session; latencies do not compare with A-030.
+# Second change: the anti-affinity is preferred, not required. The AKS system
 # pool has one node (the EKS system node group had two), so both probes start
 # there; during the system pool upgrade AKS adds a surge node first, the PDB
 # lets one probe move to it, then the other. A required anti-affinity would
@@ -56,7 +61,7 @@ spec:
               req() { curl -s -o /dev/null --connect-timeout 2 -m 30 -w '%{http_code} %{time_total} %{time_connect}'
               http://qwen-0-5b-cpu:8000/v1/completions
               -H 'Content-Type: application/json'
-              -d '{"model":"Qwen/Qwen2.5-0.5B-Instruct","prompt":"Kubernetes is","max_tokens":32}'; };
+              -d '{"model":"Qwen/Qwen2.5-0.5B-Instruct","prompt":"Kubernetes is","max_tokens":8}'; };
               w0=$$(date +%s); k=1;
               until [ "$$(curl -s -o /dev/null --connect-timeout 2 -m 5 -w '%{http_code}' http://qwen-0-5b-cpu:8000/health)" = 200 ]; do k=$$((k + 1)); sleep 1; done;
               echo "{\"t\":\"$$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"warmup\":$$(($$(date +%s) - w0)),\"tries\":$k,\"p\":\"$HOSTNAME\"}";

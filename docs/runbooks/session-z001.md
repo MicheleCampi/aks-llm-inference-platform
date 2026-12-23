@@ -43,7 +43,8 @@ Where each command runs:
 Windows as in A-030: **S0** 10 minutes of steady state; **U1** from the v0.4.0
 apply approval to the apply job's end, split by the watcher into **U1a**
 control plane and **U1b** node pool. The probe: two
-pods, one 32-token completion about every 7.5 s in total.
+pods, one 8-token completion about every 6 s in total (32 on EKS: too much work for
+one 2 vCPU node, see `tests/session/probe.yaml`).
 
 - H1, H2 and H3 are not used: G1, the rolling update of the model, needs a
   third replica that does not fit the node (ADR 0004). The other numbers stay
