@@ -46,7 +46,7 @@ Result, 23/12/2026, workflow `wi-label` run 51353609121 on commit 3d94654:
 W1-W5 all pass. Without the policy the pod gets no label and no token;
 with it the same pod gets the label, `AZURE_FEDERATED_TOKEN_FILE`,
 `AZURE_CLIENT_ID` and a projected token for `api://AzureADTokenExchange`,
-and so does the pod the operator creates. On kind with webhook v1.6.3 the
+and the pod the operator creates gets the label and the token file. On kind with webhook v1.6.3 the
 order works. It is not yet seen on AKS, where AKS runs its own managed copy of the webhook:
 the session checks it again (runbook, H8).
 
