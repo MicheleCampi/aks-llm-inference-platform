@@ -10,7 +10,8 @@
 # CPU that AKS's own kube-system pods request.
 #
 #   R1 fit      tests/session/model.yaml: 2 replicas Ready on node a
-#   R2 upgrade  uncordon b, drain a, then drain b back to a: 0 failed requests
+#   R2 upgrade  uncordon b, drain a, then drain b back to a: 0 failed requests,
+#               and never more than 60 s without one
 #   R3 stable   no replica restarted at any point (vLLM out of memory exits 1
 #               and restarts, so a restart is the sign of a node too small)
 #
@@ -108,7 +109,16 @@ check "R1 two replicas Ready on node a ($(($(date +%s) - t0)) s)" \
 kubectl apply -f tests/session/probe.yaml >/dev/null
 kubectl -n $NS rollout status deploy/probe --timeout=180s >/dev/null
 # The probe pods are evicted too: their lines are collected while they live.
-( while true; do kubectl -n $NS logs -l app=probe --since=60s --tail=-1 >> "$OUT/raw.jsonl" 2>/dev/null; sleep 5; done ) & COLLECT=$!
+# Pod by pod, and never fatal: under set -e one pod still being created ended
+# this loop, and the drains went unmeasured while the test said PASS (run of
+# 2026-12-23, 6 requests in 13 minutes). Hence the coverage check of R2.
+collect() {
+  local p
+  for p in $(kubectl -n $NS get pods -l app=probe -o name 2>/dev/null); do
+    kubectl -n $NS logs "$p" --since=60s --tail=-1 >> "$OUT/raw.jsonl" 2>/dev/null || true
+  done; true
+}
+( while true; do collect; sleep 5; done ) & COLLECT=$!
 trap 'kill $COLLECT 2>/dev/null || true' EXIT
 restarts=0
 seen() { # highest restart count seen in any live replica
@@ -131,7 +141,7 @@ drain() {
 drain "$A"; kubectl uncordon "$A" >/dev/null; drain "$B"
 sleep 45; U1=$(now); seen
 kill $COLLECT 2>/dev/null || true
-kubectl -n $NS logs -l app=probe --since=60s --tail=-1 >> "$OUT/raw.jsonl" || true
+collect
 sort -u "$OUT/raw.jsonl" > "$OUT/probe.jsonl"
 
 count() { jq -rs --arg a "$1" --arg b "$2" '[.[] | select(.code != null and .t >= $a and .t <= $b)] | "\(length) requests, \(map(select(.code != 200)) | length) failed"' "$OUT/probe.jsonl"; }
@@ -140,7 +150,10 @@ for w in "S0 $S0 $S1" "U1 $U0 $U1"; do
   echo "== $name $from $to"; python3 scripts/gameday-sli.py "$OUT/probe.jsonl" --from "$from" --to "$to" || true
 done
 u=$(count "$U0" "$U1"); check "R2 drain to the surge node and back: $u" "${u#*, }" "0 failed"
-[ "${u%% *}" -gt 0 ] || { say "FAIL: a window without requests proves nothing"; fails=$((fails + 1)); }
+# The longest time without a request sent, window edges included: a drain
+# nobody measured is not a drain without failures.
+gap=$(jq -rs --arg a "$U0" --arg b "$U1" '[$a, (.[] | select(.code != null and .t >= $a and .t <= $b) | .t), $b] | map(fromdate) | sort | [range(1; length) as $i | .[$i] - .[$i - 1]] | max' "$OUT/probe.jsonl")
+check "R2 coverage: longest gap between requests $gap s, at most 60" "$([ "$gap" -le 60 ] && echo yes || echo no)" "yes"
 check "R3 restarts of a replica" "$restarts" "0"
 kubectl -n $NS get pods -o wide
 if [ "$fails" = 0 ]; then say "ALL PASS (R1-R3)"; else say "$fails FAILED"; exit 1; fi
