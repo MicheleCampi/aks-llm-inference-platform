@@ -11,10 +11,11 @@ the cost read afterwards, everything destroyed.
 The point is a comparison with numbers of my own, not a third platform: on
 EKS the same model, operator and probe went through the same upgrade with 0
 failed requests out of 350 (live A-030, 2026-12-05). This repository asks
-what changes on AKS, and measures it.
+what changes on AKS, and measures it. The comparison is partial: the session
+runs in a free trial, which has 4 vCPU, so one node carries what three did on
+EKS ([ADR 0004](docs/adr/0004-one-node-session-on-a-free-trial.md)).
 
-**Status: not run yet.** Code and checks are ready at cost 0; the session
-needs an Azure subscription, a budget line and its approval. Nothing below
+**Status: not run yet.** Code and checks are ready at cost 0. Nothing below
 is a result until the evidence file of the session exists.
 
 How it was built: an AI agent (Claude) writes the code; I design, decide,
@@ -26,17 +27,17 @@ check you can run.
 | Layer | AKS (this repo) | EKS (sister repo, same service) |
 |---|---|---|
 | Cluster | AKS Free tier (no control plane fee), Kubernetes 1.36 then 1.37 | EKS 1.36 then 1.37, 0.10 USD/h control plane |
-| Nodes | 2 fixed pools: `system` 1 x D2s_v5 (tainted `CriticalAddonsOnly`), `model` 2 x D2s_v5 in zones 1 and 2 | managed system node group + Karpenter NodePools |
+| Nodes | 1 x E2s_v5 (2 vCPU, 16 GB) for everything, plus a surge node during the upgrade; a separate model pool with `model_node_count = 2` | managed system node group + Karpenter NodePools |
 | Network | Azure CNI overlay, Cilium data plane and NetworkPolicy, outbound via the load balancer | VPC CNI with its network policy agent, NAT gateway |
 | GitOps | Argo CD v3.6.2, the same vendored manifest and patches | same |
 | Operator | vllm-coldstart-operator chart 0.28.0 (signed OCI chart) | chart 0.23.0 at A-031 |
-| Model | Qwen2.5-0.5B-Instruct on vLLM CPU v0.35.0, 2 replicas, one per zone, revision 7ae5576 | same image, revision and settings |
+| Model | Qwen2.5-0.5B-Instruct on vLLM CPU v0.35.0, 2 replicas on the one node, revision 7ae5576 | same image, revision and vLLM settings, one replica per zone |
 | Weights | `az://` Blob container, Run:ai streamer, Hub off | `s3://` bucket, Run:ai streamer, Hub off, signature checked |
 | Pod identity | Entra Workload ID: managed identity + federated credential for one ServiceAccount + Storage Blob Data Reader on one container | EKS Pod Identity: role for one ServiceAccount, read-only on one prefix |
 | CI identity | GitHub OIDC into two Entra applications, Contributor on one resource group | GitHub OIDC into IAM roles |
 | People | Entra ID + Azure RBAC for Kubernetes, local admin account off | IAM access entries |
-| Upgrade | `kubernetes_version` moved by a release tag: control plane, then the system pool (surge 1), then the model pool (surge 1, PDB minAvailable 1) | control plane and system node group by Terraform, model nodes by Karpenter drift |
-| Probe and SLIs | the EKS probe and `gameday-sli.py`, unchanged but for a preferred anti-affinity | same |
+| Upgrade | `kubernetes_version` moved by a release tag: control plane, then the node (surge 1, PDB minAvailable 1) | control plane and system node group by Terraform, model nodes by Karpenter drift |
+| Probe and SLIs | the EKS probe and `gameday-sli.py`, with 8 tokens per request instead of 32 and a preferred anti-affinity | same |
 
 What differs, and why, is in the [ADRs](docs/adr/) and in
 [docs/compare-eks-aks.md](docs/compare-eks-aks.md).
@@ -63,8 +64,9 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
 
 | Check | What it proves | Where |
 |---|---|---|
-| `ci/validate.sh` | Terraform fmt, validate, 18 plan/apply tests on mocked providers (Free tier, versions on all three, identities, least privilege, no keys, budget to owners not an address), Argo CD manifest SHA-256, pins agree, plan guard, shellcheck, no subscription/tenant/client id committed | workflow `ci` |
+| `ci/validate.sh` | Terraform fmt, validate, 20 plan/apply tests on mocked providers (Free tier, versions on all three, identities, least privilege, no keys, budget to owners not an address), Argo CD manifest SHA-256, pins agree, plan guard, shellcheck, no subscription/tenant/client id committed | workflow `ci` |
 | `tests/wi-label/run.sh` | on kind 1.36 with the real Workload ID webhook and the real operator: without the policy no token (W1), with it the token and `AZURE_*` (W2), scoped to opted-in namespaces and `*-model-reader` accounts (W3), the operator's own pod injected (W4), the session's model file accepted by the CRD (W5) | workflow `wi-label` |
+| `tests/rehearsal/run.sh` | on kind, with 2 CPU workers, the real vLLM image, operator, model file and probe: two replicas fit one node (R1), a drain to a surge node and back without a failed request (R2) or a restart (R3), the operator's NetworkPolicy enforced (R4) | workflow `rehearsal` |
 | `ci/plan-guard.py` | apply refuses a plan that deletes or replaces anything, so an upgrade that would recreate a pool stops before Terraform acts | apply.yml |
 
 ## Known gaps (written before the session)
@@ -79,11 +81,12 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
 
 ## Cost
 
-Proposed cap 5 USD for the session (platform-notes BUDGET, Azure section,
-needs approval). Expected about 1-2 USD: 3 x D2s_v5 at 0.112 USD/h in Italy
-North (read 2026-12-22 from the Azure price list, read again in the
-preflight), a fourth during each pool upgrade, managed OS disks, one public
-IP; AKS Free tier has no control plane fee.
+The session runs on a free trial's credit, with the spending limit on: the
+card is not charged. Expected use of the credit about 0.80 USD for 3 hours:
+one E2s_v5 at 0.134 USD/h in Sweden Central (azurespeed.com, read 2026-12-23,
+read again in the preflight), a second during the pool upgrade, managed OS
+disks, one public IP, the load balancer; AKS Free tier has no control plane
+fee.
 
 ## Licence
 

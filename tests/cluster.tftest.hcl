@@ -12,7 +12,7 @@ mock_provider "azurerm" {
   mock_data "azurerm_resource_group" {
     defaults = {
       name     = "rg-aks-llm-session"
-      location = "italynorth"
+      location = "swedencentral"
       id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks-llm-session"
     }
   }
@@ -31,8 +31,8 @@ run "cluster_defaults" {
     error_message = "Free tier: no control plane charge for a session of hours."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.37" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.37" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.37"
-    error_message = "Control plane and both pools are on this release's minor, 1.37 since v0.2.0."
+    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.36" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.36"
+    error_message = "Control plane and node pool are on this release's minor: 1.36, moved to 1.37 by v0.4.0."
   }
   assert {
     condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == null && azurerm_kubernetes_cluster.this.node_os_upgrade_channel == "None"
@@ -65,8 +65,28 @@ run "cluster_defaults" {
   }
 }
 
+run "one_node_session" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster_node_pool.model) == 0 && azurerm_kubernetes_cluster.this.default_node_pool[0].node_count == 1
+    error_message = "Default: one node, so node plus surge node stay in a free trial's 4 vCPU (ADR 0004)."
+  }
+  assert {
+    condition     = !azurerm_kubernetes_cluster.this.default_node_pool[0].only_critical_addons_enabled
+    error_message = "The one node runs the model too: no CriticalAddonsOnly taint."
+  }
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.default_node_pool[0].vm_size == "Standard_E2s_v5"
+    error_message = "2 vCPU for the quota, 16 GB for three replicas at the peak of a rolling update."
+  }
+}
+
 run "system_pool" {
   command = plan
+  variables {
+    model_node_count = 2
+  }
 
   assert {
     condition     = azurerm_kubernetes_cluster.this.default_node_pool[0].only_critical_addons_enabled
@@ -84,21 +104,24 @@ run "system_pool" {
 
 run "model_pool" {
   command = plan
+  variables {
+    model_node_count = 2
+  }
 
   assert {
-    condition     = azurerm_kubernetes_cluster_node_pool.model.max_pods == 30
+    condition     = azurerm_kubernetes_cluster_node_pool.model[0].max_pods == 30
     error_message = "30 pod slots reserve 650 MB for the kubelet; at the default 250 a 6 Gi replica does not fit on 8 GB."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster_node_pool.model.node_count == 2 && toset(azurerm_kubernetes_cluster_node_pool.model.zones) == toset(["1", "2"])
+    condition     = azurerm_kubernetes_cluster_node_pool.model[0].node_count == 2 && toset(azurerm_kubernetes_cluster_node_pool.model[0].zones) == toset(["1", "2"])
     error_message = "Two nodes in two zones, one replica each (zoneSpread Required)."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster_node_pool.model.mode == "User" && azurerm_kubernetes_cluster_node_pool.model.node_labels["platform.michelecampi.dev/pool"] == "model"
+    condition     = azurerm_kubernetes_cluster_node_pool.model[0].mode == "User" && azurerm_kubernetes_cluster_node_pool.model[0].node_labels["platform.michelecampi.dev/pool"] == "model"
     error_message = "User pool labelled model."
   }
   assert {
-    condition     = azurerm_kubernetes_cluster_node_pool.model.upgrade_settings[0].max_surge == "1" && azurerm_kubernetes_cluster_node_pool.model.upgrade_settings[0].max_unavailable == null
+    condition     = azurerm_kubernetes_cluster_node_pool.model[0].upgrade_settings[0].max_surge == "1" && azurerm_kubernetes_cluster_node_pool.model[0].upgrade_settings[0].max_unavailable == null
     error_message = "Default upgrade of the model pool: one surge node, nothing cordoned without a replacement."
   }
 }
@@ -127,11 +150,12 @@ run "model_reader_identity" {
 run "version_moves_all_three" {
   command = plan
   variables {
-    kubernetes_version = "1.36"
+    kubernetes_version = "1.37"
+    model_node_count   = 2
   }
 
   assert {
-    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.36" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.36" && azurerm_kubernetes_cluster_node_pool.model.orchestrator_version == "1.36"
+    condition     = azurerm_kubernetes_cluster.this.kubernetes_version == "1.37" && azurerm_kubernetes_cluster.this.default_node_pool[0].orchestrator_version == "1.37" && azurerm_kubernetes_cluster_node_pool.model[0].orchestrator_version == "1.37"
     error_message = "One variable moves control plane and pools: the release tag is the upgrade."
   }
 }
@@ -139,12 +163,13 @@ run "version_moves_all_three" {
 run "surge_free_fallback" {
   command = plan
   variables {
+    model_node_count           = 2
     model_pool_max_surge       = "0"
     model_pool_max_unavailable = "1"
   }
 
   assert {
-    condition     = azurerm_kubernetes_cluster_node_pool.model.upgrade_settings[0].max_surge == null && azurerm_kubernetes_cluster_node_pool.model.upgrade_settings[0].max_unavailable == "1"
+    condition     = azurerm_kubernetes_cluster_node_pool.model[0].upgrade_settings[0].max_surge == null && azurerm_kubernetes_cluster_node_pool.model[0].upgrade_settings[0].max_unavailable == "1"
     error_message = "The fallback for a subscription without quota for a surge node."
   }
 }
@@ -152,19 +177,21 @@ run "surge_free_fallback" {
 run "refuses_no_progress_upgrade" {
   command = plan
   variables {
+    model_node_count           = 2
     model_pool_max_surge       = "0"
     model_pool_max_unavailable = "0"
   }
-  expect_failures = [azurerm_kubernetes_cluster_node_pool.model]
+  expect_failures = [azurerm_kubernetes_cluster_node_pool.model[0]]
 }
 
 run "refuses_surge_and_unavailable_together" {
   command = plan
   variables {
+    model_node_count           = 2
     model_pool_max_surge       = "1"
     model_pool_max_unavailable = "1"
   }
-  expect_failures = [azurerm_kubernetes_cluster_node_pool.model]
+  expect_failures = [azurerm_kubernetes_cluster_node_pool.model[0]]
 }
 
 run "refuses_default_service_account" {
@@ -189,4 +216,12 @@ run "refuses_patch_version" {
     kubernetes_version = "1.36.4"
   }
   expect_failures = [var.kubernetes_version]
+}
+
+run "refuses_one_model_node" {
+  command = plan
+  variables {
+    model_node_count = 1
+  }
+  expect_failures = [var.model_node_count]
 }

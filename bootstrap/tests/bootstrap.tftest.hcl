@@ -93,11 +93,11 @@ run "github_federation_is_per_environment" {
   command = apply
 
   assert {
-    condition     = azuread_application_federated_identity_credential.ci_live.subject == "repo:MicheleCampi/aks-llm-inference-platform:environment:azure-live"
+    condition     = azuread_application_federated_identity_credential.ci_live.subject == "repo:MicheleCampi@215741962/aks-llm-inference-platform@1508710204:environment:azure-live"
     error_message = "Only jobs in environment azure-live may act as the live identity."
   }
   assert {
-    condition     = azuread_application_federated_identity_credential.ci_models.subject == "repo:MicheleCampi/aks-llm-inference-platform:environment:models-stage"
+    condition     = azuread_application_federated_identity_credential.ci_models.subject == "repo:MicheleCampi@215741962/aks-llm-inference-platform@1508710204:environment:models-stage"
     error_message = "Only jobs in environment models-stage may write weights."
   }
   assert {

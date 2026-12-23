@@ -11,16 +11,25 @@
 #
 # Safe to run again: step 1 then plans no change, step 2 finds the state
 # already there.
-# Usage: scripts/bootstrap.sh [REGION]   (default italynorth)
+# Usage: scripts/bootstrap.sh [REGION]   (default swedencentral)
 set -euo pipefail
 cd "$(dirname "$0")/../bootstrap"
-LOC=${1:-italynorth}
+LOC=${1:-swedencentral}
 SUB=$(az account show --query id -o tsv)
 SUFFIX=$(printf %s "$SUB" | sha256sum | cut -c1-8)
 TF="aksllmtf$SUFFIX"
 TF_VAR_budget_start=$(date -u +%Y-%m-01T00:00:00Z)
 export TF_VAR_suffix=$SUFFIX TF_VAR_location=$LOC TF_VAR_budget_start
 export ARM_SUBSCRIPTION_ID=$SUB
+
+# Budgets are not supported on a free trial, whose spending limit already
+# stops everything when the credit ends.
+OFFER=$(az rest --method get --url "/subscriptions/$SUB?api-version=2022-12-01" --query subscriptionPolicies.quotaId -o tsv)
+case "$OFFER" in
+  FreeTrial*) export TF_VAR_enable_budget=false; echo "offer $OFFER: no budget resource, the spending limit applies" ;;
+  "") echo "FAIL: the subscription's offer cannot be read"; exit 1 ;;
+  *) export TF_VAR_enable_budget=true; echo "offer $OFFER: budget alert on" ;;
+esac
 
 write_backend() {
   cat > backend_override.tf <<HCL

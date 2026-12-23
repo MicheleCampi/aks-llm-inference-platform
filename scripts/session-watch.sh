@@ -2,7 +2,7 @@
 # The session's recorder, run by workflow session-watch on a GitHub runner
 # (Cloud Shell ends a session after 20 minutes without typing, and a laptop
 # SSH drops: the record must not depend on either). Every 30 s one line of
-# state to watch.log; every 60 s the probe's lines to probe-raw.jsonl (the
+# state to watch.log and the probe's lines to probe-raw.jsonl (the
 # collector of eks live A-030, here in CI). Re-logs in with a fresh GitHub
 # OIDC token every 40 min (an Azure token from a federated login lasts about
 # an hour and cannot be refreshed without a new assertion).
@@ -33,9 +33,11 @@ while [ "$(date +%s)" -lt "$end" ]; do
   model=$(kubectl -n inference-test get pods -l app=qwen-0-5b-cpu --no-headers -o wide 2>/dev/null | awk '{print $2"@"substr($7,length($7)-5)}' | paste -sd' ')
   probe=$(kubectl -n inference-test get pods -l app=probe --no-headers 2>/dev/null | awk '{print $2}' | paste -sd' ')
   log "$(date -u +%FT%TZ) cp=$cp pools=[$pools] nodes=[$nodes] model=[$model] probe=[$probe]"
-  if [ $((i % 2)) = 0 ]; then
-    kubectl -n inference-test logs -l app=probe --since=150s --tail=-1 --prefix=false >> "$OUT/probe-raw.jsonl" 2>>"$OUT/probe.err"
-  fi
+  # Pod by pod: one probe pod still being created must not hide the other's
+  # lines, and an evicted pod's lines are gone with it.
+  for p in $(kubectl -n inference-test get pods -l app=probe -o name 2>/dev/null); do
+    kubectl -n inference-test logs "$p" --since=150s --tail=-1 >> "$OUT/probe-raw.jsonl" 2>>"$OUT/probe.err"
+  done
   if kubectl get ns inference-test >/dev/null 2>&1; then gone=0; else gone=$((gone + 1)); fi
   if [ "$gone" -ge 6 ] && [ "$i" -gt 20 ]; then log "$(date -u +%FT%TZ) namespace gone: watcher stops"; break; fi
   i=$((i + 1)); sleep 30

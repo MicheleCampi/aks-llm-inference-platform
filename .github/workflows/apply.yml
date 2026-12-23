@@ -1,6 +1,6 @@
 name: apply
 
-# Build or change the session cluster from the release tag this run is dispatched on (--ref vX.Y.Z). Dispatching v0.2.0 on a cluster applied from v0.1.0 is the in-place upgrade 1.36 -> 1.37.
+# Build or change the session cluster from the release tag this run is dispatched on (--ref vX.Y.Z). Dispatching v0.4.0 on a cluster applied from v0.3.0 is the in-place upgrade 1.36 -> 1.37.
 # Credentials: GitHub OIDC into the CI application of bootstrap/ (federated
 # credential for environment azure-live only). No client secret exists.
 # The environment's required reviewer is the approval; ci/plan-guard.py then

@@ -4,11 +4,13 @@ Written 2026-12-23, before any Azure account exists. Budget: platform-notes
 BUDGET, Azure section, line Z-001: cap 5 USD, **at most 3 h 00 min from the
 apply approval**, approved by the owner on 2026-12-23.
 
-Two releases, both tagged before the session:
+Two releases, both tagged before the session (v0.1.0 and v0.2.0 are the
+first design, two pools and 8 vCPU; the free trial opened on 2026-12-23 has
+4 vCPU and cannot raise them, so they are never applied):
 
-- **v0.1.0**: Kubernetes 1.36 on the control plane and both pools. The
-  cluster is created from this tag.
-- **v0.2.0**: the same with `kubernetes_version = "1.37"`. Applied on the
+- **v0.3.0**: Kubernetes 1.36, one node (ADR 0004). The cluster is created
+  from this tag.
+- **v0.4.0**: the same with `kubernetes_version = "1.37"`. Applied on the
   running cluster: that is the upgrade.
 
 Where each command runs:
@@ -21,56 +23,61 @@ Where each command runs:
 
 ## Design choices, written before the data
 
-1. **Same service as A-030**: image, revision, settings, 2 replicas one per
-   zone, PDB minAvailable 1, probe and SLI script. Weights from `az://`, read
+1. **Same service as A-030, on one node**: image, revision, vLLM settings, 2
+   replicas, PDB minAvailable 1, probe and SLI script. Both replicas, the
+   probe and the platform share one E2s_v5 (ADR 0004): the p95 is **not**
+   comparable with EKS, the failed requests during the change are. Weights from `az://`, read
    through Workload ID (ADR 0003) with the label added by a policy (ADR 0002).
-2. **The upgrade is one Terraform apply** (v0.2.0): control plane, then the
-   system pool (1 node, surge 1), then the model pool (2 nodes, surge 1).
-   AKS upgrades a pool by adding a surge node on 1.37, cordoning and
-   draining one old node, reimaging it, and so on. On EKS the model nodes
-   were replaced by Karpenter drift, new node first.
-3. **Zone spread is Required**: when the zone-1 model node is drained, its
-   replica can only run in zone 1. If the surge node is in another zone, the
-   replica waits for its node to come back on 1.37, and one replica serves
-   alone meanwhile. Pre-registered as O2, not hidden.
-4. **ci/plan-guard.py refuses any delete or replace** in the v0.2.0 plan
+2. **The upgrade is one Terraform apply** (v0.4.0): control plane, then the
+   pool. AKS adds a surge node on 1.37, cordons and drains the node,
+   reimages it, then removes the surge node: every pod is expected to move
+   twice. On EKS the model nodes were replaced by Karpenter drift, once.
+3. **What keeps the service up is the PDB**: a drain evicts one replica, and
+   the second only when the first is Ready on the other node. Rehearsed on
+   kind (`tests/rehearsal`), where the drains are `kubectl drain`.
+4. **ci/plan-guard.py refuses any delete or replace** in the v0.4.0 plan
    (EKS rule "any destroy or replace means no approval", now a check).
 
 ## Hypotheses (pre-registered)
 
-Windows as in A-030: **S0** 10 minutes of steady state; **R1** from the
-update patch to rollout complete plus 2 minutes; **U1** from the v0.2.0
+Windows as in A-030: **S0** 10 minutes of steady state; **U1** from the v0.4.0
 apply approval to the apply job's end, split by the watcher into **U1a**
-control plane, **U1b** system pool, **U1c** model pool. The probe: two
-pods, one 32-token completion about every 7.5 s in total.
+control plane and **U1b** node pool. The probe: two
+pods, one 8-token completion about every 6 s in total (32 on EKS: too much work for
+one 2 vCPU node, see `tests/session/probe.yaml`).
 
-- **H1 (G1)**: the rolling update of the model under probe loses no
-  request: 0 non-200 in R1, first try 100 %.
-- **H2 (G1)**: p95 in R1 at most 1.25 times p95 in S0.
-- **H4 (control plane and system pool)**: 0 non-200 in U1a and U1b; probe
-  gaps over 15 s reported apart, never counted as successes.
-- **H5 (model pool)**: 0 non-200 in U1c, at least one Ready replica in every
-  30-second line of the watcher, both model nodes end on 1.37.
-- **H6 (gate)**: the plan of v0.2.0 is in place only (plan-guard passes)
+- H1, H2 and H3 are not used: G1, the rolling update of the model, needs a
+  third replica that does not fit the node (ADR 0004). The other numbers stay
+  those of A-030.
+- **H4 (control plane)**: 0 non-200 in U1a; probe gaps over 15 s reported
+  apart, never counted as successes.
+- **H5 (node pool)**: 0 non-200 in U1b, at least one Ready replica in every
+  30-second line of the watcher, one node at the end, on 1.37.
+- **H6 (gate)**: the plan of v0.4.0 is in place only (plan-guard passes)
   and `az aks get-upgrades` lists 1.37 before the dispatch.
-- **H7 (weights)**: every model pod of the session (2 at the start, 2 in
-  R1, 2 in U1c) reads its weights from `az://` with the Hub off and is
+- **H7 (weights)**: every model pod of the session (2 at the start and
+  the ones U1b moves) reads its weights from `az://` with the Hub off and is
   Ready within 10 minutes of its creation.
 - **H8 (ADR 0002 in the real cluster)**: every model pod carries the
   label `azure.workload.identity/use=true` and `AZURE_FEDERATED_TOKEN_FILE`;
   the probe pods carry neither.
 - **H9 (cost)**: the session's actual cost, read in Cost analysis by tag
-  `session=Z-001`, is at most 2 USD.
+  `session=Z-001`, is at most 1.50 USD, all of it credit: the card is charged 0.
+- **H10 (network policy, before and after U1)**: the Cilium data plane of AKS
+  enforces the NetworkPolicy the operator writes for the model: a client with
+  the label gets 200; one without it, and one with it in another namespace,
+  time out, while both still reach the API server.
 
 Observations, no pass/fail: **O1** durations (create, each U1 phase, drain
-per node); **O2** minutes with one Ready replica in U1c; **O3** weight load
+per node); **O2** minutes with one Ready replica in U1b, and how many times each
+  replica moved; **O3** weight load
 time per pod; **O4** what AKS does that EKS did not (and the reverse).
 
 ## The clock
 
 Printed once when the apply is approved (Cloud Shell or optim-dev):
 
-    read -rp 'Apply approved at (UTC, HH:MM): ' T; T0=$(date -u -d "today $T" +%s); for s in "platform Healthy by:35" "model Ready by:50" "operator update by:65" "v0.2.0 dispatched by:85" "teardown start:150" "destroy dispatched:160" "LIMIT:180"; do printf '%-26s %s UTC\n' "${s%:*}" "$(date -u -d @$((T0 + ${s##*:} * 60)) +%H:%M)"; done
+    read -rp 'Apply approved at (UTC, HH:MM): ' T; T0=$(date -u -d "today $T" +%s); for s in "platform Healthy by:35" "model Ready by:50" "v0.4.0 dispatched by:70" "teardown start:150" "destroy dispatched:160" "LIMIT:180"; do printf '%-26s %s UTC\n' "${s%:*}" "$(date -u -d @$((T0 + ${s##*:} * 60)) +%H:%M)"; done
 
 Rules, as A-030:
 
@@ -79,8 +86,8 @@ Rules, as A-030:
 - **Teardown starts at apply + 2 h 30 min whatever is running**, except a
   running Terraform apply, which is never cancelled: the teardown starts when
   it ends and the overrun is recorded.
-- plan-guard refusing v0.2.0: G2 not done.
-- The agent sets reminders in the thread at apply + 1 h 25 min, + 2 h 15 min,
+- plan-guard refusing v0.4.0: G2 not done.
+- The agent sets reminders in the thread at apply + 1 h 10 min, + 2 h 15 min,
   + 2 h 30 min and + 3 h 00 min.
 
 Expected timeline:
@@ -90,12 +97,10 @@ Expected timeline:
 | + 12 min | cluster and pools created |
 | + 30 | Argo CD, label policy and operator Healthy |
 | + 45 | 2 replicas Ready (image ~1.8 GB per node, weights from Blob) |
-| + 55 | S0 done, operator update patched |
-| + 65 | rollout complete |
-| + 75 | v0.2.0 dispatched and approved |
-| + 120 | control plane, system pool and model pool on 1.37 |
-| + 130 | SLIs read; teardown |
-| + 145 | destroy done, TEARDOWN CLEAN |
+| + 55 | S0 done, v0.4.0 dispatched and approved |
+| + 100 | control plane and node on 1.37 |
+| + 110 | teardown |
+| + 125 | destroy done, TEARDOWN CLEAN |
 
 ## 0. Days before (cost 0, no cluster)
 
@@ -109,28 +114,27 @@ Bash, "No storage account required".
 
 0c. **Preflight** (read-only):
 
-    cd ~/aks && scripts/preflight.sh italynorth
+    cd ~/aks && scripts/preflight.sh swedencentral
 
 Every line PASS. On FAIL:
-- *region*: run it again with `swedencentral`, and use that region in 0d.
+- *region*: another region where the preflight passes (`spaincentral`,
+  `westeurope` had the size on 2026-12-23), and that region in 0d.
 - *provider*: run the free command it prints, then the preflight again.
-- *quota* below 8 vCPU free: expected on a free trial. Its quota cannot be
-  raised ([limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)),
-  and a Microsoft answer of 2020 gives 4 vCPU as its total. Upgrading to
-  pay-as-you-go keeps the remaining credit but **ends the spending limit**:
-  from there only the teardown bounds the cost, so it is the owner's
-  decision. Then
-  portal > Quotas > Compute > "Standard DSv5 Family vCPUs" and "Total
-  Regional vCPUs" to 10. The no-surge fallback (`model_pool_max_surge=0`)
-  still needs 6 vCPU plus 2 for the system pool's surge, and changes H5:
-  it is a new budget line, not this one.
+- *quota*: the session needs 4 vCPU, all that a free trial gives and
+  [cannot raise](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits).
+  Something else is using it: find it, the session does not start.
 - *aks*: record the minors offered; the session needs a pair N, N+1.
+
+**The subscription stays a free trial.** Its spending limit stops everything
+when the credit ends, so the card is never charged. Upgrading to
+pay-as-you-go would remove that limit: not part of this session.
 
 0d. **Bootstrap** (Cloud Shell, asks "yes" once; free or cents a month):
 
-    cd ~/aks && scripts/bootstrap.sh italynorth
+    cd ~/aks && scripts/bootstrap.sh swedencentral
 
-It prints a block of `gh secret set` lines: run that block on optim-dev.
+No budget resource on a free trial (not supported there); the script says
+so. It prints a block of `gh secret set` lines: run that block on optim-dev.
 
 0e. **GitHub environments** (repository Settings > Environments, one click
 at a time): `azure-live` with required reviewer MicheleCampi, and
@@ -146,24 +150,24 @@ Expected at the end of the job: 7 files, ~1.0 GB, under
 0g. **Prices read again**: the three `price` lines of 0c, written in the
 budget line before approval.
 
-## 1. Apply v0.1.0 and start the watcher (apply + 0 to + 15 min)
+## 1. Apply v0.3.0 and start the watcher (apply + 0 to + 15 min)
 
 optim-dev, one line:
 
-    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.1.0 -f session=Z-001 && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.1.0 -f session=Z-001 -f minutes=180
+    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 -f minutes=180
 
 Approve both in the Actions page (the apply first: that minute is T0, then
 print the clock). The apply job prints `sub: repo:...:environment:azure-live`;
-if Entra refuses the login (AADSTS70021), the subject differs from the
+if Entra refuses the login (AADSTS700213), the subject differs from the
 federated credential's: stop, record, nothing was created.
 
 ## 2. Platform (by apply + 35 min)
 
 Cloud Shell, after the apply job is green:
 
-    cd ~/aks && git checkout -q v0.1.0 && scripts/bootstrap-gitops.sh v0.1.0
+    cd ~/aks && git checkout -q v0.3.0 && scripts/bootstrap-gitops.sh v0.3.0
 
-Expected last line: `DONE: platform Healthy at v0.1.0`.
+Expected last line: `DONE: platform Healthy at v0.3.0`.
 
 ## 3. Model and probe (by apply + 50 min)
 
@@ -179,25 +183,21 @@ H8, one command (model pods labelled and with the token file, probes not):
 
     for p in $(kubectl -n inference-test get pods -o name); do echo "$p label=$(kubectl -n inference-test get $p -o jsonpath='{.metadata.labels.azure\.workload\.identity/use}') tokenfile=$(kubectl -n inference-test get $p -o jsonpath='{.spec.containers[0].env[?(@.name=="AZURE_FEDERATED_TOKEN_FILE")].value}')"; done
 
+H10, about a minute, before S0 starts:
+
+    cd ~/aks && tests/session/netpol-check.sh
+
 Then 10 minutes of S0. Meanwhile, H6:
 
     az aks get-upgrades -g rg-aks-llm-session -n aks-llm --query 'controlPlaneProfile.upgrades[].kubernetesVersion' -o tsv
 
-## 4. G1: rolling update of the model (by apply + 65 min)
+## 4. (G1, the rolling update: not in this session, ADR 0004)
 
-Cloud Shell. A merge patch replaces the whole `env` list, so it carries
-every variable of model.yaml plus the new one; the account name is read
-again from the running spec:
-
-    A=$(kubectl -n inference-test get vllmservice qwen-0-5b-cpu -o jsonpath='{.spec.env[?(@.name=="AZURE_STORAGE_ACCOUNT_NAME")].value}') && kubectl -n inference-test patch vllmservice qwen-0-5b-cpu --type merge -p "{\"spec\":{\"env\":[{\"name\":\"VLLM_CPU_KVCACHE_SPACE\",\"value\":\"1\"},{\"name\":\"HF_HUB_OFFLINE\",\"value\":\"1\"},{\"name\":\"AZURE_STORAGE_ACCOUNT_NAME\",\"value\":\"$A\"},{\"name\":\"Z001_ROLLOUT\",\"value\":\"1\"}]}}" && echo "R1 from $(date -u +%FT%TZ)" && kubectl -n inference-test rollout status deploy/qwen-0-5b-cpu --timeout=30m && echo "rollout complete $(date -u +%FT%TZ)"
-
-R1 ends 2 minutes after `rollout complete`.
-
-## 5. G2: v0.2.0 in place (dispatch by apply + 85 min)
+## 5. G2: v0.4.0 in place (dispatch by apply + 70 min)
 
 optim-dev:
 
-    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.2.0 -f session=Z-001
+    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.0 -f session=Z-001
 
 U1 starts at the approval. The job's plan step must print only `update`
 lines and pass the guard. The watcher records the phases; nothing to type
@@ -205,14 +205,19 @@ until the job ends (about 40-50 minutes).
 
 ## 6. SLIs, then teardown (from apply + 2 h 30 min at the latest)
 
+H10 again, on the new node, only if apply + 2 h 30 min has not come (Cloud
+Shell):
+
+    cd ~/aks && tests/session/netpol-check.sh
+
 Cloud Shell, the model and probe first, so the destroy finds only what
 Terraform made:
 
     kubectl delete ns inference-test --wait=true && echo "namespace gone $(date -u +%FT%TZ)"
 
-optim-dev, the destroy (from v0.2.0 if section 5 ran, else v0.1.0):
+optim-dev, the destroy (from v0.4.0 if section 5 ran, else v0.3.0):
 
-    gh workflow run destroy.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.2.0 -f session=Z-001
+    gh workflow run destroy.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.0 -f session=Z-001
 
 After the destroy job, Cloud Shell:
 
@@ -226,7 +231,7 @@ gone): download it, then the SLIs per window with the times read from
 
     cd ~/aks-z001 2>/dev/null || { gh repo clone MicheleCampi/aks-llm-inference-platform ~/aks-z001 && cd ~/aks-z001; } && gh run download -R MicheleCampi/aks-llm-inference-platform -n session-Z-001-watch -D ~/z001 && wc -l ~/z001/probe.jsonl ~/z001/watch.log
 
-    read -rp 'S0 from: ' A; read -rp 'S0 to: ' B; read -rp 'R1 to: ' C; read -rp 'U1 from: ' D; read -rp 'U1a to: ' E; read -rp 'U1b to: ' F; read -rp 'U1 to: ' G; for w in "S0 $A $B" "R1 $B $C" "U1a $D $E" "U1b $E $F" "U1c $F $G" "U1 $D $G"; do set -- $w; echo "== $1"; python3 scripts/gameday-sli.py ~/z001/probe.jsonl --from "$2" --to "$3"; done
+    read -rp 'S0 from: ' A; read -rp 'S0 to: ' B; read -rp 'U1 from: ' D; read -rp 'U1a to: ' E; read -rp 'U1 to: ' G; for w in "S0 $A $B" "U1a $D $E" "U1b $E $G" "U1 $D $G"; do set -- $w; echo "== $1"; python3 scripts/gameday-sli.py ~/z001/probe.jsonl --from "$2" --to "$3"; done
 
 The next day: Cost analysis in the portal, filter tag `session = Z-001`,
 daily view (H9). Evidence in `docs/evidence/session-z001-<date>.md`.
@@ -235,12 +240,9 @@ daily view (H9). Evidence in `docs/evidence/session-z001-<date>.md`.
 
 - **Apply + 2 h 30 min**: teardown, whatever is running, except a running
   Terraform apply.
-- The apply of v0.1.0 fails: read the error, destroy from v0.1.0, record.
+- The apply of v0.3.0 fails: read the error, destroy from v0.3.0, record.
 - Platform not Healthy 20 minutes after bootstrap-gitops starts and the
   cause not found in 15: record, teardown.
 - 2 replicas not Ready 20 minutes after the model apply: record (H7
   refuted, with the diagnostic), teardown.
-- Rollout not complete 30 minutes after the patch: record, `kubectl -n
-  inference-test rollout undo deploy/qwen-0-5b-cpu`, G2 only if the clock
-  allows.
-- plan-guard refuses v0.2.0, or H6 lists no 1.37: G2 not done.
+- plan-guard refuses v0.4.0, or H6 lists no 1.37: G2 not done.
