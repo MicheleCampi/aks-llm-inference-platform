@@ -62,6 +62,10 @@ pods, one 32-token completion about every 7.5 s in total.
   the probe pods carry neither.
 - **H9 (cost)**: the session's actual cost, read in Cost analysis by tag
   `session=Z-001`, is at most 1.50 USD, all of it credit: the card is charged 0.
+- **H10 (network policy, before and after U1)**: the Cilium data plane of AKS
+  enforces the NetworkPolicy the operator writes for the model: a client with
+  the label gets 200; one without it, and one with it in another namespace,
+  time out, while both still reach the API server.
 
 Observations, no pass/fail: **O1** durations (create, each U1 phase, drain
 per node); **O2** minutes with one Ready replica in U1b, and how many times each
@@ -178,6 +182,10 @@ H8, one command (model pods labelled and with the token file, probes not):
 
     for p in $(kubectl -n inference-test get pods -o name); do echo "$p label=$(kubectl -n inference-test get $p -o jsonpath='{.metadata.labels.azure\.workload\.identity/use}') tokenfile=$(kubectl -n inference-test get $p -o jsonpath='{.spec.containers[0].env[?(@.name=="AZURE_FEDERATED_TOKEN_FILE")].value}')"; done
 
+H10, about a minute, before S0 starts:
+
+    cd ~/aks && tests/session/netpol-check.sh
+
 Then 10 minutes of S0. Meanwhile, H6:
 
     az aks get-upgrades -g rg-aks-llm-session -n aks-llm --query 'controlPlaneProfile.upgrades[].kubernetesVersion' -o tsv
@@ -195,6 +203,11 @@ lines and pass the guard. The watcher records the phases; nothing to type
 until the job ends (about 40-50 minutes).
 
 ## 6. SLIs, then teardown (from apply + 2 h 30 min at the latest)
+
+H10 again, on the new node, only if apply + 2 h 30 min has not come (Cloud
+Shell):
+
+    cd ~/aks && tests/session/netpol-check.sh
 
 Cloud Shell, the model and probe first, so the destroy finds only what
 Terraform made:

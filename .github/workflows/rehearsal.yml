@@ -1,13 +1,13 @@
 name: rehearsal
 
 # The one-node session on kind with the real vLLM image and the real operator:
-# tests/rehearsal/run.sh (R1-R3, ADR 0004). Cost 0.
+# tests/rehearsal/run.sh (R1-R4, ADR 0004). Cost 0.
 on:
   push:
     branches: [main]
-    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, ci/versions.env, .github/workflows/rehearsal.yml]
+    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, tests/session/netpol-check.sh, ci/versions.env, .github/workflows/rehearsal.yml]
   pull_request:
-    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, ci/versions.env, .github/workflows/rehearsal.yml]
+    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, tests/session/netpol-check.sh, ci/versions.env, .github/workflows/rehearsal.yml]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   rehearsal:
-    name: one-node session on kind (R1-R3)
+    name: one-node session on kind (R1-R4)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned tools (ci/versions.env, SHA-256 checked)
         run: bash ci/install-tools.sh
-      - name: R1-R3
+      - name: R1-R4
         run: bash tests/rehearsal/run.sh
       - name: State on failure
         if: failure()

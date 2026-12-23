@@ -66,7 +66,7 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
 |---|---|---|
 | `ci/validate.sh` | Terraform fmt, validate, 20 plan/apply tests on mocked providers (Free tier, versions on all three, identities, least privilege, no keys, budget to owners not an address), Argo CD manifest SHA-256, pins agree, plan guard, shellcheck, no subscription/tenant/client id committed | workflow `ci` |
 | `tests/wi-label/run.sh` | on kind 1.36 with the real Workload ID webhook and the real operator: without the policy no token (W1), with it the token and `AZURE_*` (W2), scoped to opted-in namespaces and `*-model-reader` accounts (W3), the operator's own pod injected (W4), the session's model file accepted by the CRD (W5) | workflow `wi-label` |
-| `tests/rehearsal/run.sh` | on kind, with 2 CPU workers, the real vLLM image, operator, model file and probe: two replicas fit one node (R1), a drain to a surge node and back without a failed request (R2) or a restart (R3) | workflow `rehearsal` |
+| `tests/rehearsal/run.sh` | on kind, with 2 CPU workers, the real vLLM image, operator, model file and probe: two replicas fit one node (R1), a drain to a surge node and back without a failed request (R2) or a restart (R3), the operator's NetworkPolicy enforced (R4) | workflow `rehearsal` |
 | `ci/plan-guard.py` | apply refuses a plan that deletes or replaces anything, so an upgrade that would recreate a pool stops before Terraform acts | apply.yml |
 
 ## Known gaps (written before the session)

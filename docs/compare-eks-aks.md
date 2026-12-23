@@ -10,7 +10,7 @@ is decided, so it can be checked and explained.
 | Who upgrades the nodes | Terraform for the system node group, Karpenter drift for the model nodes (new node first) | AKS pool upgrade: surge node, cordon, drain, reimage, per pool (`main.tf` upgrade_settings) | where the PDB and zone spread bite |
 | Upgrade without spare quota | Karpenter needs a new node anyway | a user pool can use maxUnavailable (no surge); a system pool cannot, so 4 vCPU fit one 2 vCPU node and its surge (ADR 0004) | quota of a new subscription |
 | Memory for pods on an 8 GB node | VPC CNI max pods from ENIs; kubelet reserve by instance type | reserve = min(20 MB x max pods + 50 MB, 25 %): max_pods 30 or the 6 Gi replica does not fit (`main.tf`) | a sizing trap that only shows on Azure |
-| Pod network | VPC CNI: pods get VPC addresses; network policy agent | Azure CNI overlay: pods on a private overlay, Cilium enforces NetworkPolicy (`main.tf`) | IP planning, policy engine |
+| Pod network | VPC CNI: pods get VPC addresses; network policy agent | Azure CNI overlay: pods on a private overlay, Cilium enforces NetworkPolicy (`main.tf`) | IP planning, policy engine (H10 of the session checks it) |
 | Egress | NAT gateway (billed per hour and per GB) | the cluster load balancer's outbound rules | cost line |
 | Pod identity | Pod Identity association: role + namespace/ServiceAccount, no pod change | managed identity + federated credential + role assignment, and the pod must carry a label (`models.tf`, ADR 0002) | the operator could not set the label: solved in the API server |
 | Weights | `s3://`, signature checked in the pod | `az://`, digest checked at staging only | a gap written down |

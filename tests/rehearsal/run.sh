@@ -14,13 +14,16 @@
 #               and never more than 60 s without one
 #   R3 stable   no replica restarted at any point (vLLM out of memory exits 1
 #               and restarts, so a restart is the sign of a node too small)
+#   R4 policy   the operator's NetworkPolicy lets the labelled client in and
+#               keeps two others out, before and after the drains
+#               (tests/session/netpol-check.sh, here on kindnet, not Cilium)
 #
 # No rolling update: it needs a third replica on the node, 18Gi of 16
 # (ADR 0004).
 # Not rehearsed: the control plane upgrade, az:// weights and Workload ID
 # (here the weights come from the Hub), Azure's disks and network. The CPU is
 # the runner's, so its latencies are not a forecast for Azure.
-# Exit 0 only if all three hold.
+# Exit 0 only if all four hold.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . ci/versions.env
@@ -127,6 +130,7 @@ seen() { # highest restart count seen in any live replica
     [ "$v" -gt "$restarts" ] && restarts=$v
   done; true
 }
+tests/session/netpol-check.sh || fails=$((fails + 1))
 S0=$(now); sleep 90; S1=$(now); seen
 say "steady state done"
 
@@ -155,5 +159,6 @@ u=$(count "$U0" "$U1"); check "R2 drain to the surge node and back: $u" "${u#*, 
 gap=$(jq -rs --arg a "$U0" --arg b "$U1" '[$a, (.[] | select(.code != null and .t >= $a and .t <= $b) | .t), $b] | map(fromdate) | sort | [range(1; length) as $i | .[$i] - .[$i - 1]] | max' "$OUT/probe.jsonl")
 check "R2 coverage: longest gap between requests $gap s, at most 60" "$([ "$gap" -le 60 ] && echo yes || echo no)" "yes"
 check "R3 restarts of a replica" "$restarts" "0"
+tests/session/netpol-check.sh || fails=$((fails + 1))
 kubectl -n $NS get pods -o wide
-if [ "$fails" = 0 ]; then say "ALL PASS (R1-R3)"; else say "$fails FAILED"; exit 1; fi
+if [ "$fails" = 0 ]; then say "ALL PASS (R1-R4)"; else say "$fails FAILED"; exit 1; fi
