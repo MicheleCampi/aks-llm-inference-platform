@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The one-node session (ADR 0004) rehearsed on kind, cost 0, before any Azure
-# resource exists. The question: do two real vLLM replicas, the probe and the
+# resource exists. The question: do two vLLM replicas, the probe and the
 # platform fit one 2 vCPU node, and does the probe see a failure when that
 # node is replaced the way AKS does it (surge node, cordon, drain, reimage,
 # drain back)?
@@ -24,13 +24,16 @@
 # (ADR 0004).
 # During a drain three replicas are alive: one draining its connections, one
 # serving, one loading. On Azure they sit on two nodes of 16 GB; here both
-# "nodes" share one 16 GB runner, and at 4.7 GiB each the kernel killed vLLM
-# (run of 2026-12-23, 11 of 107 requests failed). So the replicas here get a
-# 128 MiB KV cache instead of 1 GiB: same model, requests and CPU work. What
-# this gives up: R1 no longer proves the memory of the real setting. It held
-# in the three runs of that day before this change.
+# "nodes" share one 16 GB runner, and with the session's model (4.7 GiB a
+# replica) the kernel killed vLLM. So the replicas here are the same image,
+# architecture and tokenizer with 6 layers of 24, dummy weights and a 128 MiB
+# KV cache: 3.1 GiB. They answer nonsense, and the test only counts answers.
+# What this gives up, held by the runs of 2026-12-23 instead: that two real
+# replicas fit the node (3 runs), and the drains with the real weights
+# (1282be5: 89 requests, 0 failed, 257 MiB from an OOM; the same setup ran out
+# of memory on the next run).
 # Not rehearsed: the control plane upgrade, az:// weights and Workload ID
-# (here the weights come from the Hub), Azure's disks and network. The CPU is
+# (here there are no weights), Azure's disks and network. The CPU is
 # the runner's, so its latencies are not a forecast for Azure.
 # Exit 0 only if all of them hold.
 set -euo pipefail
@@ -93,18 +96,18 @@ helm upgrade --install vcso oci://ghcr.io/michelecampi/charts/vllm-coldstart-ope
 say "operator ready"
 
 # The session's file with two changes: the same revision read from the Hub,
-# and the small KV cache explained at the top.
+# and the small model explained at the top.
 IMAGE=$(awk '$1 == "image:" {print $2}' tests/session/model.yaml)
 REV=$(sed -n 's|.*az://models/[^/]*/\([0-9a-f]\{40\}\)$|\1|p' tests/session/model.yaml)
 [ -n "$IMAGE" ] && [ -n "$REV" ] || { say "FAIL: image or revision not found in model.yaml"; exit 1; }
 sed -e "s|^  model: az://.*|  model: Qwen/Qwen2.5-0.5B-Instruct|" \
-  -e "s|\"--load-format\", \"runai_streamer\"|\"--revision\", \"$REV\", \"--kv-cache-memory-bytes\", \"134217728\"|" \
+  -e "s|\"--load-format\", \"runai_streamer\"|\"--revision\", \"$REV\", \"--kv-cache-memory-bytes\", \"134217728\", \"--load-format\", \"dummy\", \"--hf-overrides.num_hidden_layers\", \"6\"|" \
   -e '/name: VLLM_CPU_KVCACHE_SPACE/,+1d' \
   -e '/name: HF_HUB_OFFLINE/{n;s/"1"/"0"/;}' \
   -e 's/__MODEL_READER_CLIENT_ID__/00000000-0000-0000-0000-000000000002/' -e 's/__MODELS_STORAGE_ACCOUNT__/unused/' \
   tests/session/model.yaml > "$OUT/model.yaml"
 ! grep -n 'az://models\|runai_streamer' <<<"$(grep -v '^ *#' "$OUT/model.yaml")" || { say "FAIL: Azure value left in the rehearsal model"; exit 1; }
-{ grep -q 'kv-cache-memory-bytes' "$OUT/model.yaml" && ! grep -q VLLM_CPU_KVCACHE_SPACE "$OUT/model.yaml"; } || { say "FAIL: KV cache not reduced"; exit 1; }
+{ grep -q 'hf-overrides.num_hidden_layers' "$OUT/model.yaml" && ! grep -q VLLM_CPU_KVCACHE_SPACE "$OUT/model.yaml"; } || { say "FAIL: model not reduced"; exit 1; }
 
 # The image once on the host, then on both workers: pulls are not measured.
 docker pull -q "$IMAGE" >/dev/null
@@ -135,7 +138,7 @@ collect() {
     kubectl -n $NS logs "$p" --since=60s --tail=-1 >> "$OUT/raw.jsonl" 2>/dev/null || true
   done; true
 }
-( while true; do collect; awk '$1 == "MemAvailable:" {print int($2/1024)}' /proc/meminfo >> "$OUT/mem.txt"; sleep 5; done ) & COLLECT=$!
+( while true; do collect; echo "$(awk '$1 == "MemAvailable:" {print int($2/1024)}' /proc/meminfo) $(date -u +%T)" >> "$OUT/mem.txt"; sleep 5; done ) & COLLECT=$!
 trap 'kill $COLLECT 2>/dev/null || true' EXIT
 restarts=0
 seen() { # highest restart count seen in any live replica
@@ -174,7 +177,7 @@ u=$(count "$U0" "$U1"); check "R2 drain to the surge node and back: $u" "${u#*, 
 # nobody measured is not a drain without failures.
 gap=$(jq -rs --arg a "$U0" --arg b "$U1" '[$a, (.[] | select(.code != null and .t >= $a and .t <= $b) | .t), $b] | map(fromdate) | sort | [range(1; length) as $i | .[$i] - .[$i - 1]] | max' "$OUT/probe.jsonl")
 check "R2 coverage: longest gap between requests $gap s, at most 60" "$([ "$gap" -le 60 ] && echo yes || echo no)" "yes"
-check "R0 out-of-memory kills on the runner (lowest available: $(sort -n "$OUT/mem.txt" | head -1) MiB)" "$(($(oom_kills) - OOM0))" "0"
+check "R0 out-of-memory kills on the runner (lowest available: $(sort -n "$OUT/mem.txt" | head -1 | sed "s/ / MiB at /"))" "$(($(oom_kills) - OOM0))" "0"
 check "R3 restarts of a replica" "$restarts" "0"
 tests/session/netpol-check.sh || fails=$((fails + 1))
 kubectl -n $NS get pods -o wide

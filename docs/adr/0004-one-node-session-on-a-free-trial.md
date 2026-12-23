@@ -49,8 +49,8 @@ its upgrade always needs a surge node, and system 2 + model 2 + surge 2 = 6.
   2026-12-23). Requests also failed during the drains of two rehearsals (8 of
   56, then 11 of 107): in the second the CI runner, which holds both nodes in
   16 GB, ran out of memory with three replicas alive. On Azure each node has
-  its own 16 GB; the rehearsal now uses a smaller KV cache and fails if the
-  runner runs out of memory.
+  its own 16 GB; the rehearsal now drains a 6-layer copy of the model with
+  dummy weights, and fails if the runner runs out of memory.
 - AKS documentation recommends more for a system pool (one page asks for two
   nodes and 4 vCPU, the restricted-sizes page for 2 vCPU). If AKS refuses the
   size at creation, the session stops there and that is the result.
