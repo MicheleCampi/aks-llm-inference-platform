@@ -1,0 +1,47 @@
+# ADR 0004: a one-node session that fits a free trial
+
+Status: accepted (2026-12-23). Replaces the node layout of ADR 0001.
+
+## Context
+
+The preflight on the real subscription (2026-12-23) read 4 vCPU in all, in
+every region tried. The layout of ADR 0001 needs 8 at the peak of the
+upgrade: a system node, two model nodes and a surge node of 2 vCPU each.
+Microsoft does not raise the quota of a free trial. Pay-as-you-go would, but
+it removes the spending limit, and the owner's rule for this session is to
+pay nothing.
+
+## Options
+
+1. Pay-as-you-go and a quota request: the full comparison, no automatic stop
+   if something is left running.
+2. **One node, plus its surge node: 2 + 2 = 4 vCPU.**
+3. No session, only the proofs on kind.
+
+## Decision
+
+Option 2. One system pool of one Standard_E2s_v5 (2 vCPU, 16 GB), without the
+`CriticalAddonsOnly` taint, runs the platform, the probe and the model. A
+separate model pool does not fit: a system pool cannot use maxUnavailable, so
+its upgrade always needs a surge node, and system 2 + model 2 + surge 2 = 6.
+
+- 16 GB, not 8: two replicas, and a third during a rolling update.
+- The replicas request 200m CPU and 4Gi. The operator sets no CPU limit, so
+  they still use what the node has.
+- `model_node_count = 2` brings back the layout of ADR 0001.
+- Sweden Central: Italy North does not offer the v5 sizes to this
+  subscription.
+
+## Consequences
+
+- **Still measured**: failed requests in a rolling update and in the in-place
+  upgrade 1.36 -> 1.37, time per phase, weights through Workload ID, cost.
+- **No longer comparable with EKS**: p95 (two replicas share 2 vCPU),
+  behaviour across zones, isolation of the probe from the node it measures.
+  When the node is drained the probe moves too, and leaves a gap.
+- AKS documentation recommends more for a system pool (one page asks for two
+  nodes and 4 vCPU, the restricted-sizes page for 2 vCPU). If AKS refuses the
+  size at creation, the session stops there and that is the result.
+- Rehearsed first on kind with the real image and operator
+  (`tests/rehearsal/run.sh`): what fits and what fails is known before
+  anything is created.

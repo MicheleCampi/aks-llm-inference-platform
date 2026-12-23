@@ -1,6 +1,6 @@
 # ADR 0001: one AKS session that repeats the EKS upgrade test
 
-Status: proposed (2026-12-23)
+Status: accepted (2026-12-23), node layout replaced by ADR 0004
 
 ## Context
 
