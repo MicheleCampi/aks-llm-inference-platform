@@ -42,6 +42,14 @@ documentation does not settle it for this case, so it is measured:
 `tests/wi-label/run.sh` on kind 1.36 with the webhook's release manifest
 and the operator chart, with a control without the policy (W1-W5).
 
+Result, 23/12/2026, workflow `wi-label` run 51353609121 on commit 3d94654:
+W1-W5 all pass. Without the policy the pod gets no label and no token;
+with it the same pod gets the label, `AZURE_FEDERATED_TOKEN_FILE`,
+`AZURE_CLIENT_ID` and a projected token for `api://AzureADTokenExchange`,
+and so does the pod the operator creates. On kind with webhook v1.6.3 the
+order works. It is not yet seen on AKS, where AKS runs its own managed copy of the webhook:
+the session checks it again (runbook, H8).
+
 ## Consequences
 
 - No operator change, no extra controller; the rule is 30 lines of YAML.
