@@ -15,9 +15,9 @@ variable "resource_group_name" {
 }
 
 variable "kubernetes_version" {
-  description = "Kubernetes minor version of the control plane and of both node pools. A minor alias: AKS picks its latest GA patch. Moved by a release tag, never by hand (v0.1.0 = 1.36, v0.2.0 = 1.37: that move is the in-place upgrade of the session)."
+  description = "Kubernetes minor version of the control plane and of both node pools. A minor alias: AKS picks its latest GA patch. Moved by a release tag, never by hand (v0.3.0 = 1.36, v0.4.0 = 1.37: that move is the in-place upgrade of the session)."
   type        = string
-  default     = "1.37"
+  default     = "1.36"
 
   validation {
     condition     = can(regex("^1\\.[0-9]{2}$", var.kubernetes_version))
@@ -56,21 +56,26 @@ variable "models_service_account" {
 }
 
 variable "system_vm_size" {
-  description = "System pool VM size. 2 vCPU, 8 GiB: AKS asks at least 2 vCPU and 4 GiB for a system pool."
+  description = "VM size of the system pool. Default: the one-node session of a free trial (4 vCPU in all, ADR 0004), where this node runs everything: 2 vCPU for the quota, 16 GB for two model replicas plus one during a rolling update. With a model pool, Standard_D2s_v5 is enough."
   type        = string
-  default     = "Standard_D2s_v5"
+  default     = "Standard_E2s_v5"
 }
 
 variable "model_vm_size" {
-  description = "Model pool VM size. One vLLM CPU replica (1 CPU, 6 Gi, as on EKS m7i-flex.large) per node."
+  description = "Model pool VM size, when there is a model pool. One vLLM CPU replica (1 CPU, 6 Gi, as on EKS m7i-flex.large) per node."
   type        = string
   default     = "Standard_D2s_v5"
 }
 
 variable "model_node_count" {
-  description = "Model pool nodes: one per replica, one replica per zone (VllmService zoneSpread Required)."
+  description = "Model pool nodes. 0 (default): no model pool, one untainted node runs the platform and the model, peak 4 vCPU during the upgrade (ADR 0004). 2: the layout of the EKS test, one replica per zone, peak 8 vCPU (ADR 0001)."
   type        = number
-  default     = 2
+  default     = 0
+
+  validation {
+    condition     = contains([0, 2], var.model_node_count)
+    error_message = "model_node_count is 0 (one-node session) or 2 (one replica per zone)."
+  }
 }
 
 variable "model_pool_max_surge" {

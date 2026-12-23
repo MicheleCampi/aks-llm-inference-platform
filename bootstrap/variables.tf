@@ -9,9 +9,9 @@ variable "suffix" {
 }
 
 variable "location" {
-  description = "Azure region of everything. Italy North (Milan) unless the subscription may not deploy there (scripts/preflight.sh)."
+  description = "Azure region of everything. Sweden Central: Italy North, the first choice, does not offer the v5 sizes to this subscription (preflight of 2026-12-23)."
   type        = string
-  default     = "italynorth"
+  default     = "swedencentral"
 }
 
 variable "github_repository" {

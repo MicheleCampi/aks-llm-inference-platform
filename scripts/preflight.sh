@@ -6,15 +6,17 @@
 #            new subscription has none: without them the quota list is empty)
 #   region   the VM size can be deployed in the region (new subscriptions
 #            are sometimes kept out of some regions)
-#   quota    free vCPUs for the session's peak: 3 nodes + 1 surge node = 8
+#   quota    free vCPUs for the session's peak: 1 node + 1 surge node = 4
+#            (ADR 0004; the two-pool layout needs 8)
 #   aks      both minors of the session are offered, 1.36 upgrades to 1.37
 #   prices   the hourly prices the budget line uses, read again today
 #   tools    kubectl, kubelogin, terraform, jq in this shell
-# Usage: scripts/preflight.sh [REGION]   (default italynorth)
+# Usage: scripts/preflight.sh [REGION]   (default swedencentral)
 set -uo pipefail
-LOC=${1:-italynorth}
-SIZE=Standard_D2s_v5
-NEED_VCPU=8
+LOC=${1:-swedencentral}
+SIZE=Standard_E2s_v5
+FAMILY=standardESv5Family
+NEED_VCPU=4
 pass=0 fail=0
 res() { if [ "$1" = ok ]; then echo "PASS $2"; pass=$((pass + 1)); else echo "FAIL $2"; fail=$((fail + 1)); fi; }
 
@@ -31,16 +33,16 @@ for p in Microsoft.Compute Microsoft.ContainerService; do
 done
 
 r=$(az vm list-skus -l "$LOC" --size "$SIZE" --resource-type virtualMachines --query "[?name=='$SIZE'].restrictions | [0]" -o json 2>/dev/null)
-if [ "$r" = "[]" ]; then res ok "region: $SIZE deployable in $LOC"; else res no "region: $SIZE in $LOC restricted or absent: $r (try swedencentral)"; fi
+if [ "$r" = "[]" ]; then res ok "region: $SIZE deployable in $LOC"; else res no "region: $SIZE in $LOC restricted or absent: $r (other regions: spaincentral, westeurope)"; fi
 
 quota_lines=0
 while IFS=$'\t' read -r name used limit; do
   quota_lines=$((quota_lines + 1))
   free=$((limit - used))
   if [ "$free" -ge "$NEED_VCPU" ]; then res ok "quota: $name $used/$limit, $free free (need $NEED_VCPU)"
-  else res no "quota: $name $used/$limit, $free free, need $NEED_VCPU (runbook 0: quota request, or the no-surge fallback)"; fi
-done < <(az vm list-usage -l "$LOC" --query "[?name.value=='cores' || name.value=='standardDSv5Family'].[name.value,currentValue,limit]" -o tsv 2>/dev/null)
-[ "$quota_lines" = 2 ] || res no "quota: $quota_lines of 2 lines read (Total Regional and DSv5 family): the quota is unknown, not free"
+  else res no "quota: $name $used/$limit, $free free, need $NEED_VCPU (runbook 0)"; fi
+done < <(az vm list-usage -l "$LOC" --query "[?name.value=='cores' || name.value=='$FAMILY'].[name.value,currentValue,limit]" -o tsv 2>/dev/null)
+[ "$quota_lines" = 2 ] || res no "quota: $quota_lines of 2 lines read (Total Regional and ESv5 family): the quota is unknown, not free"
 
 v=$(az aks get-versions -l "$LOC" -o json 2>/dev/null)
 for m in 1.36 1.37; do

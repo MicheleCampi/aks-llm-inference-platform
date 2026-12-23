@@ -11,10 +11,10 @@
 #
 # Safe to run again: step 1 then plans no change, step 2 finds the state
 # already there.
-# Usage: scripts/bootstrap.sh [REGION]   (default italynorth)
+# Usage: scripts/bootstrap.sh [REGION]   (default swedencentral)
 set -euo pipefail
 cd "$(dirname "$0")/../bootstrap"
-LOC=${1:-italynorth}
+LOC=${1:-swedencentral}
 SUB=$(az account show --query id -o tsv)
 SUFFIX=$(printf %s "$SUB" | sha256sum | cut -c1-8)
 TF="aksllmtf$SUFFIX"

@@ -84,7 +84,9 @@ resource "azurerm_kubernetes_cluster" "this" {
     dns_service_ip      = "10.0.0.10"
   }
 
-  # The system pool: platform controllers only. only_critical_addons_enabled
+  # The system pool. Without a model pool (model_node_count = 0, the default:
+  # ADR 0004) it is one untainted node that runs everything. With one, platform
+  # controllers only: only_critical_addons_enabled
   # taints it CriticalAddonsOnly=true:NoSchedule, the same taint key as the
   # EKS system node group, so the same tolerations work on both
   # (gitops/argocd, the operator, the probe). The label is the EKS one too.
@@ -93,7 +95,7 @@ resource "azurerm_kubernetes_cluster" "this" {
     vm_size                      = var.system_vm_size
     node_count                   = 1
     orchestrator_version         = var.kubernetes_version
-    only_critical_addons_enabled = true
+    only_critical_addons_enabled = var.model_node_count > 0
     zones                        = ["1"]
     max_pods                     = 50
     os_disk_size_gb              = 64
@@ -115,8 +117,10 @@ resource "azurerm_kubernetes_cluster" "this" {
   tags = local.tags
 }
 
-# The model pool: one vLLM CPU replica per node, one node per zone.
+# The model pool: one vLLM CPU replica per node, one node per zone. Absent by
+# default: it needs 8 vCPU of quota, a free trial has 4 (ADR 0004).
 resource "azurerm_kubernetes_cluster_node_pool" "model" {
+  count                 = var.model_node_count > 0 ? 1 : 0
   name                  = "model"
   kubernetes_cluster_id = azurerm_kubernetes_cluster.this.id
   mode                  = "User"

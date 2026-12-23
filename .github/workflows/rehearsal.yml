@@ -1,0 +1,41 @@
+name: rehearsal
+
+# The one-node session on kind with the real vLLM image and the real operator:
+# tests/rehearsal/run.sh (R1-R4, ADR 0004). Cost 0.
+on:
+  push:
+    branches: [main]
+    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, ci/versions.env, .github/workflows/rehearsal.yml]
+  pull_request:
+    paths: [tests/rehearsal/**, tests/session/model.yaml, tests/session/probe.yaml, ci/versions.env, .github/workflows/rehearsal.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: one-node session on kind (R1-R4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (ci/versions.env, SHA-256 checked)
+        run: bash ci/install-tools.sh
+      - name: R1-R4
+        run: bash tests/rehearsal/run.sh
+      - name: State on failure
+        if: failure()
+        run: |
+          export PATH="$PWD/.ci-bin:$PATH"
+          kubectl get pods -A -o wide || true
+          kubectl describe nodes | grep -A8 'Allocated resources' || true
+          kubectl -n inference-test describe pods -l app=qwen-0-5b-cpu | tail -80 || true
+          kubectl -n inference-test logs -l app=qwen-0-5b-cpu --tail=40 --prefix || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
