@@ -75,7 +75,9 @@ deploy() { # ns name account
 }
 label_of() { kubectl -n "$1" get pods -l "$2" -o jsonpath='{.items[0].metadata.labels.azure\.workload\.identity/use}'; }
 env_of() { kubectl -n "$1" get pods -l "$2" -o json | jq -r --arg n "$3" '[.items[0].spec.containers[0].env[]? | select(.name==$n)] | length'; }
-vol_of() { kubectl -n "$1" get pods -l "$2" -o json | jq -r '[.items[0].spec.volumes[]? | select(.name=="azure-identity-token")] | length'; }
+# The webhook names the volume azure-identity-token-<hash of pod name> (v1.6.x),
+# so match it by what it is: a projected token for the Entra exchange audience.
+vol_of() { kubectl -n "$1" get pods -l "$2" -o json | jq -r '[.items[0].spec.volumes[]? | select(.name|startswith("azure-identity-token")) | select([.projected.sources[]?.serviceAccountToken.audience] | index("api://AzureADTokenExchange"))] | length'; }
 
 ns_setup wi-test opt-in
 ns_setup wi-other no-opt-in
