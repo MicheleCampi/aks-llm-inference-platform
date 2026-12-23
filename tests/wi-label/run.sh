@@ -37,7 +37,12 @@ grep -qx mutatingadmissionpolicies.admissionregistration.k8s.io <<<"$(kubectl ap
 # The webhook, with a fake tenant (no token is ever exchanged here).
 curl -fsSL -o /tmp/wi.yaml "https://github.com/Azure/azure-workload-identity/releases/download/${WI_WEBHOOK_VERSION}/azure-wi-webhook.yaml"
 echo "$WI_WEBHOOK_SHA256  /tmp/wi.yaml" | sha256sum -c - >/dev/null
-AZURE_TENANT_ID=$FAKE_TENANT envsubst < /tmp/wi.yaml | kubectl apply -f - >/dev/null
+# The manifest's two placeholders. Not envsubst: it leaves the shell default
+# form ${AZURE_ENVIRONMENT:-AzurePublicCloud} as it is, and the webhook then
+# crashes on an unknown cloud name (first CI run of this test).
+sed -e 's/\${AZURE_ENVIRONMENT:-AzurePublicCloud}/AzurePublicCloud/' -e "s/\${AZURE_TENANT_ID}/$FAKE_TENANT/" /tmp/wi.yaml > /tmp/wi-filled.yaml
+! grep -n '\${' /tmp/wi-filled.yaml || { say "FAIL: placeholder left in the webhook manifest"; exit 1; }
+kubectl apply -f /tmp/wi-filled.yaml >/dev/null
 kubectl -n azure-workload-identity-system rollout status deploy/azure-wi-webhook-controller-manager --timeout=300s
 # The webhook's certificate is made by its own controller: wait until the
 # API server can call it (a labelled probe pod is mutated).

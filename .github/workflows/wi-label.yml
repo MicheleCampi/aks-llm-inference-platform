@@ -36,5 +36,6 @@ jobs:
           export PATH="$PWD/.ci-bin:$PATH"
           kubectl get pods -A -o wide || true
           kubectl get mutatingadmissionpolicies,mutatingadmissionpolicybindings,mutatingwebhookconfigurations || true
+          kubectl -n azure-workload-identity-system logs deploy/azure-wi-webhook-controller-manager --tail=40 || true
           kubectl -n wi-test get pods -o yaml | head -200 || true
           kubectl -n vllm-operator-system logs deploy/vcso-vllm-coldstart-operator --tail=50 || true
