@@ -1,3 +1,90 @@
 # aks-llm-inference-platform
 
-Work in progress: see the first pull request.
+The same LLM inference service and the same upgrade test as
+[eks-llm-inference-platform](https://github.com/MicheleCampi/eks-llm-inference-platform),
+on Azure Kubernetes Service, for **one measured session**: a cluster built
+with Terraform from a release tag, the platform delivered by Argo CD, the
+model served with weights read from Blob Storage through Entra Workload ID,
+then an **in-place upgrade from Kubernetes 1.36 to 1.37 under a probe**,
+the cost read afterwards, everything destroyed.
+
+The point is a comparison with numbers of my own, not a third platform: on
+EKS the same model, operator and probe went through the same upgrade with 0
+failed requests out of 350 (live A-030, 2026-12-05). This repository asks
+what changes on AKS, and measures it.
+
+**Status: not run yet.** Code and checks are ready at cost 0; the session
+needs an Azure subscription, a budget line and its approval. Nothing below
+is a result until the evidence file of the session exists.
+
+How it was built: an AI agent (Claude) writes the code; I design, decide,
+review, merge and run the sessions. Every claim here points to a file or a
+check you can run.
+
+## What runs
+
+| Layer | AKS (this repo) | EKS (sister repo, same service) |
+|---|---|---|
+| Cluster | AKS Free tier (no control plane fee), Kubernetes 1.36 then 1.37 | EKS 1.36 then 1.37, 0.10 USD/h control plane |
+| Nodes | 2 fixed pools: `system` 1 x D2s_v5 (tainted `CriticalAddonsOnly`), `model` 2 x D2s_v5 in zones 1 and 2 | managed system node group + Karpenter NodePools |
+| Network | Azure CNI overlay, Cilium data plane and NetworkPolicy, outbound via the load balancer | VPC CNI with its network policy agent, NAT gateway |
+| GitOps | Argo CD v3.6.2, the same vendored manifest and patches | same |
+| Operator | vllm-coldstart-operator chart 0.28.0 (signed OCI chart) | chart 0.23.0 at A-031 |
+| Model | Qwen2.5-0.5B-Instruct on vLLM CPU v0.35.0, 2 replicas, one per zone, revision 7ae5576 | same image, revision and settings |
+| Weights | `az://` Blob container, Run:ai streamer, Hub off | `s3://` bucket, Run:ai streamer, Hub off, signature checked |
+| Pod identity | Entra Workload ID: managed identity + federated credential for one ServiceAccount + Storage Blob Data Reader on one container | EKS Pod Identity: role for one ServiceAccount, read-only on one prefix |
+| CI identity | GitHub OIDC into two Entra applications, Contributor on one resource group | GitHub OIDC into IAM roles |
+| People | Entra ID + Azure RBAC for Kubernetes, local admin account off | IAM access entries |
+| Upgrade | `kubernetes_version` moved by a release tag: control plane, then the system pool (surge 1), then the model pool (surge 1, PDB minAvailable 1) | control plane and system node group by Terraform, model nodes by Karpenter drift |
+| Probe and SLIs | the EKS probe and `gameday-sli.py`, unchanged but for a preferred anti-affinity | same |
+
+What differs, and why, is in the [ADRs](docs/adr/) and in
+[docs/compare-eks-aks.md](docs/compare-eks-aks.md).
+
+## Layout
+
+- `bootstrap/`: once per subscription, from Azure Cloud Shell
+  (`scripts/bootstrap.sh`): state and models storage (Entra ID only, no
+  shared keys), the two CI applications with GitHub federated credentials,
+  the role assignments, a budget alert, the resource providers.
+- `*.tf`: the session cluster, applied and destroyed by
+  `.github/workflows/apply.yml` and `destroy.yml` (environment `azure-live`).
+- `gitops/`: Argo CD, the root app, the operator, the workload identity
+  label policy (ADR 0002).
+- `tests/`: Terraform tests with mocked providers (`*.tftest.hcl`,
+  `bootstrap/tests/`), the kind test of ADR 0002 (`tests/wi-label/`), the
+  session's model and probe (`tests/session/`).
+- `scripts/`: preflight, bootstrap, GitOps bootstrap, SLIs, staging the
+  weights, teardown check.
+- `docs/runbooks/session-z001.md`: the session, with its hypotheses written
+  before the data, the clock and the stop rules.
+
+## Checks at cost 0
+
+| Check | What it proves | Where |
+|---|---|---|
+| `ci/validate.sh` | Terraform fmt, validate, 18 plan/apply tests on mocked providers (Free tier, versions on all three, identities, least privilege, no keys, budget to owners not an address), Argo CD manifest SHA-256, pins agree, plan guard, shellcheck, no subscription/tenant/client id committed | workflow `ci` |
+| `tests/wi-label/run.sh` | on kind 1.36 with the real Workload ID webhook and the real operator: without the policy no token (W1), with it the token and `AZURE_*` (W2), scoped to opted-in namespaces and `*-model-reader` accounts (W3), the operator's own pod injected (W4), the session's model file accepted by the CRD (W5) | workflow `wi-label` |
+| `ci/plan-guard.py` | apply refuses a plan that deletes or replaces anything, so an upgrade that would recreate a pool stops before Terraform acts | apply.yml |
+
+## Known gaps (written before the session)
+
+- **No signature check of the weights on Azure.** The operator verifies
+  OpenSSF Model Signing signatures for `s3://` only (operator ADR-0033); here
+  the weights are checked against the Hub's digests when staged, and the
+  SHA-256 list is stored next to them, but the pod does not verify them.
+- **No Kyverno, no Karpenter, no monitoring stack.** Out of scope for one
+  session; the probe is the measurement.
+- **One session is not Azure experience.** It is one measured comparison.
+
+## Cost
+
+Proposed cap 5 USD for the session (platform-notes BUDGET, Azure section,
+needs approval). Expected about 1-2 USD: 3 x D2s_v5 at 0.112 USD/h in Italy
+North (read 2026-12-22 from the Azure price list, read again in the
+preflight), a fourth during each pool upgrade, managed OS disks, one public
+IP; AKS Free tier has no control plane fee.
+
+## Licence
+
+Apache-2.0.

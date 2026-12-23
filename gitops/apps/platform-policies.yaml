@@ -1,0 +1,23 @@
+# The workload identity label (ADR 0002): before the operator, so the
+# operator's first model pod is already admitted through it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/MicheleCampi/aks-llm-inference-platform
+    targetRevision: v0.1.0
+    path: gitops/platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd  # the objects are cluster-scoped
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [ServerSideApply=true]

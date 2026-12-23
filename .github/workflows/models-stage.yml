@@ -1,0 +1,52 @@
+name: models-stage
+
+# Stages the game day model at its pinned Hub revision into the models
+# container (scripts/stage-model.py), once per revision. The Azure twin of eks
+# workflow models-stage: GitHub OIDC into the models application of
+# bootstrap/ (environment models-stage), which may write blobs in that one
+# container and nothing else. Not signed (README, gaps). Free: GitHub runner,
+# inbound traffic, ~1 GB in Standard LRS (cents a month).
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Hub revision of Qwen/Qwen2.5-0.5B-Instruct (the EKS game day pin)
+        required: true
+        default: 7ae557604adf67be50417f59c2c2f167def9a775
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    environment: models-stage
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CLIENT_ID: ${{ secrets.AZURE_MODELS_CLIENT_ID }}
+      TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ACCOUNT: ${{ secrets.AZURE_MODELS_STORAGE_ACCOUNT }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - name: Guard
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::revision must be a full commit sha"; exit 1; }
+          for v in CLIENT_ID TENANT_ID SUBSCRIPTION_ID ACCOUNT; do [ -n "${!v}" ] || { echo "::error::$v empty"; exit 1; }; done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: az login with the GitHub OIDC token (no secret)
+        run: |
+          t=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          az login --service-principal -u "$CLIENT_ID" -t "$TENANT_ID" --federated-token "$t" --allow-no-subscriptions --only-show-errors --output none
+          az account set -s "$SUBSCRIPTION_ID" 2>/dev/null || true
+      - name: Stage
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r scripts/stage-model.requirements.txt
+          /tmp/venv/bin/python scripts/stage-model.py Qwen/Qwen2.5-0.5B-Instruct "$REVISION" "$ACCOUNT" "$RUNNER_TEMP/staged"
+      - name: What the container holds now
+        run: az storage blob list --auth-mode login --account-name "$ACCOUNT" -c models --prefix qwen--qwen2.5-0.5b-instruct/ --query "[].{name:name,size:properties.contentLength}" -o table --only-show-errors

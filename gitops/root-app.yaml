@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/MicheleCampi/aks-llm-inference-platform
+    # A release tag (scripts/bootstrap-gitops.sh sets it to the tag the
+    # cluster was applied from), never a branch.
+    targetRevision: v0.1.0
+    path: gitops/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

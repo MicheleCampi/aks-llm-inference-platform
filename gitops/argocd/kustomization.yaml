@@ -1,0 +1,98 @@
+# Argo CD install: the same upstream v3.6.2 manifest as eks
+# gitops/argocd, vendored in upstream/ (SHA-256 pinned in ci/versions.env,
+# checked in CI), with the same changes:
+#  - a pod securityContext on the 4 workloads that had none (trivy KSV-0118);
+#  - Dex removed (no SSO: an unused component is attack surface);
+#  - every Deployment and StatefulSet on the system pool with the
+#    CriticalAddonsOnly toleration. AKS taints a pool with
+#    only_critical_addons_enabled CriticalAddonsOnly=true:NoSchedule, the key
+#    of the EKS system node group, so the patch is unchanged (main.tf);
+#  - the health check for Application, so sync waves wait for readiness.
+# Apply: kubectl apply -k gitops/argocd --server-side
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - upstream/install-v3.6.2.yaml
+patches:
+  - target: {kind: Deployment}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: any}
+      spec:
+        template:
+          spec:
+            nodeSelector: {platform.michelecampi.dev/pool: system}
+            tolerations: [{key: CriticalAddonsOnly, operator: Exists, effect: NoSchedule}]
+  - target: {kind: StatefulSet}
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: {name: any}
+      spec:
+        template:
+          spec:
+            nodeSelector: {platform.michelecampi.dev/pool: system}
+            tolerations: [{key: CriticalAddonsOnly, operator: Exists, effect: NoSchedule}]
+  - target:
+      kind: (Deployment|StatefulSet)
+      name: argocd-(applicationset-controller|repo-server|server|application-controller)
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: argocd-dex-server}
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: argocd-dex-server}
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata: {name: argocd-dex-server}
+  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata: {name: argocd-dex-server}
+  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata: {name: argocd-dex-server}
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: argocd-dex-server-network-policy}
+  # Health of a child Application (EKS live A-028, finding F1): without it
+  # Argo CD reports an Application Healthy as soon as it exists, so the root
+  # app's waves (policies -2, operator -1) would only order creation. With it,
+  # the operator's wave starts when the workload identity policy is in place.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: argocd-cm}
+      data:
+        resource.customizations.health.argoproj.io_Application: |
+          hs = {status = "Progressing", message = ""}
+          if obj.status ~= nil and obj.status.health ~= nil then
+            hs.status = obj.status.health.status
+            if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
+          end
+          -- Fail closed: an app whose source Argo CD cannot resolve (a tag
+          -- not pushed, a repo error) has no resources and reports Healthy;
+          -- the next wave must not start on it (found by bootstrap-order on
+          -- the v2.7.0 prep, policies pinned to a tag not pushed yet).
+          if obj.status ~= nil and obj.status.sync ~= nil and obj.status.sync.status == "Unknown" then
+            hs.status = "Progressing"
+            hs.message = "source not resolved (sync status Unknown)"
+          end
+          return hs

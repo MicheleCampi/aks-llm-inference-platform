@@ -1,0 +1,76 @@
+name: destroy
+
+# Destroy the session cluster (from the tag it was last applied from).
+# Credentials: GitHub OIDC into the CI application of bootstrap/ (federated
+# credential for environment azure-live only). No client secret exists.
+# The environment's required reviewer is the approval; ci/plan-guard.py then
+# refuses a plan that deletes or replaces anything (not here: destroy).
+on:
+  workflow_dispatch:
+    inputs:
+      session:
+        description: Cost session id (platform-notes BUDGET, Azure section), e.g. Z-001
+        required: true
+
+permissions:
+  contents: read
+
+# One live operation at a time on the session cluster (state lease too).
+concurrency:
+  group: azure-live
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    runs-on: ubuntu-24.04
+    environment: azure-live
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TFSTATE_ACCOUNT: ${{ secrets.AZURE_TFSTATE_STORAGE_ACCOUNT }}
+      TF_VAR_models_storage_account_id: ${{ secrets.AZURE_MODELS_STORAGE_ACCOUNT_ID }}
+      TF_VAR_session: ${{ inputs.session }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - name: Guard (release tag, session id, secrets set)
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [[ "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::dispatch on a release tag (--ref vX.Y.Z), not $REF"; exit 1; }
+          [[ "$TF_VAR_session" =~ ^Z-[0-9]{3}$ ]] && [ "$TF_VAR_session" != Z-000 ] || { echo "::error::session must be Z-001 or later (Z-000 is for tests)"; exit 1; }
+          for v in ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID TFSTATE_ACCOUNT TF_VAR_models_storage_account_id; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty: run the gh secret set block printed by scripts/bootstrap.sh"; exit 1; }
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (ci/versions.env, SHA-256 checked)
+        run: bash ci/install-tools.sh
+      - name: OIDC subject Entra will see (must equal the federated credential's)
+        run: |
+          t=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          python3 -c 'import base64,json,sys; p=sys.argv[1].split(".")[1]; print("sub: " + json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["sub"])' "$t"
+      - name: terraform init
+        run: |
+          export PATH="$PWD/.ci-bin:$PATH"
+          terraform init -input=false -no-color \
+            -backend-config="resource_group_name=rg-aks-llm-bootstrap" \
+            -backend-config="storage_account_name=$TFSTATE_ACCOUNT"
+      - name: terraform plan -destroy and the guard
+        run: |
+          export PATH="$PWD/.ci-bin:$PATH"
+          terraform plan -destroy -input=false -no-color -lock-timeout=120s -out=tfplan
+          terraform show -json tfplan > plan.json
+          python3 ci/plan-guard.py plan.json --allow-destroy
+      - name: terraform apply
+        run: |
+          export PATH="$PWD/.ci-bin:$PATH"
+          echo "start $(date -u +%FT%TZ)"
+          terraform apply -input=false -no-color -lock-timeout=120s tfplan
+          echo "end $(date -u +%FT%TZ)"

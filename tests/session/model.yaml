@@ -1,0 +1,71 @@
+# The service under test: the EKS game day model (eks tests/gameday/model.yaml),
+# same image, same revision, same settings, 2 replicas, one per zone. Only the
+# weights' location and the identity that reads them change.
+# Two values are account-specific and never committed: render.sh reads them
+# with az and fills __MODEL_READER_CLIENT_ID__ and __MODELS_STORAGE_ACCOUNT__.
+# Apply: tests/session/render.sh | kubectl apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inference-test
+  labels:
+    kubernetes.io/metadata.name: inference-test
+    # Opts the namespace in to the workload identity label (ADR 0002).
+    platform.michelecampi.dev/workload-identity: enabled
+---
+# minAvailable 1: an upgrade drain may take one replica, never both.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: qwen-0-5b-cpu
+  namespace: inference-test
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: qwen-0-5b-cpu}
+---
+# The model's identity. The client id names the user-assigned identity of
+# models.tf; Entra accepts this account's token for it because of the
+# federated credential there, whose subject is exactly
+# system:serviceaccount:inference-test:qwen-model-reader. The name ends in
+# -model-reader, which is what the label policy matches.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: qwen-model-reader
+  namespace: inference-test
+  annotations:
+    azure.workload.identity/client-id: __MODEL_READER_CLIENT_ID__
+---
+apiVersion: inference.michelecampi.dev/v1alpha1
+kind: VllmService
+metadata:
+  name: qwen-0-5b-cpu
+  namespace: inference-test
+spec:
+  # Weights from the models container at the pinned Hub revision (workflow
+  # models-stage), read with the Run:ai Model Streamer (az:// since
+  # runai-model-streamer 0.15.6; vLLM v0.35.0 pins >= 0.17.1 with the azure
+  # extra). The Hub is off. On EKS the same revision comes from s3:// and is
+  # also signature-checked (operator modelSignature, s3:// only): here it is
+  # not, a gap written in the README.
+  model: az://models/qwen--qwen2.5-0.5b-instruct/7ae557604adf67be50417f59c2c2f167def9a775
+  serviceAccountName: qwen-model-reader
+  replicas: 2
+  zoneSpread: Required
+  warmupStrategy: Eager
+  image: docker.io/vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea0e78377c16e1c54d328e6a39134d62ea6c88374fd6bebe2918977a35
+  gpu: 0
+  cpu: "1"
+  memory: 6Gi
+  healthPath: /health
+  extraArgs: ["--load-format", "runai_streamer", "--served-model-name", "Qwen/Qwen2.5-0.5B-Instruct", "--max-model-len", "2048", "--dtype", "bfloat16"]
+  env:
+    - name: VLLM_CPU_KVCACHE_SPACE
+      value: "1"
+    - name: HF_HUB_OFFLINE
+      value: "1"
+    # Which account az://models/... is in; the credential comes from the
+    # webhook (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_FEDERATED_TOKEN_FILE).
+    - name: AZURE_STORAGE_ACCOUNT_NAME
+      value: __MODELS_STORAGE_ACCOUNT__

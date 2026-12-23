@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vllm-coldstart-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  source:
+    # The operator's signed OCI chart (operator ADR-0032), the release the
+    # operator repo ships today. EKS pins 0.23.0 from its A-031 release;
+    # the CRD fields this session uses (serviceAccountName, zoneSpread,
+    # env, extraArgs) are the same in both.
+    chart: vllm-coldstart-operator
+    repoURL: ghcr.io/michelecampi/charts
+    targetRevision: 0.28.0
+    helm:
+      releaseName: vcso
+      valuesObject:
+        example: {enabled: false}
+        # The system pool, as on EKS: same label, same taint key.
+        nodeSelector: {platform.michelecampi.dev/pool: system}
+        tolerations: [{key: CriticalAddonsOnly, operator: Exists, effect: NoSchedule}]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vllm-operator-system
+  ignoreDifferences:
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+      jsonPointers:
+        - /spec/names/categories
+        - /spec/names/listKind
+        - /spec/versions/0/additionalPrinterColumns
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
