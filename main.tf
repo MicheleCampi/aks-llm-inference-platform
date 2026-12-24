@@ -13,8 +13,10 @@ locals {
 }
 
 resource "azurerm_kubernetes_cluster" "this" {
-  name                = "aks-llm"
-  location            = data.azurerm_resource_group.session.location
+  name = "aks-llm"
+  # Not the resource group's region: that one (Sweden Central) refused new
+  # clusters on 2026-12-24, and a group may hold resources of other regions.
+  location            = var.location
   resource_group_name = data.azurerm_resource_group.session.name
   dns_prefix          = "aks-llm"
   # Free tier: no control plane charge and no uptime SLA, the honest choice for
@@ -96,7 +98,7 @@ resource "azurerm_kubernetes_cluster" "this" {
     node_count                   = 1
     orchestrator_version         = var.kubernetes_version
     only_critical_addons_enabled = var.model_node_count > 0
-    zones                        = ["1"]
+    zones                        = var.system_zone == "none" ? null : [var.system_zone]
     max_pods                     = 50
     os_disk_size_gb              = 64
     os_disk_type                 = "Managed"
@@ -115,6 +117,12 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   tags = local.tags
+
+  # Region, zone and size count at creation only. Without this, an upgrade
+  # dispatched with other values would plan a replacement.
+  lifecycle {
+    ignore_changes = [location, default_node_pool[0].zones, default_node_pool[0].vm_size]
+  }
 }
 
 # The model pool: one vLLM CPU replica per node, one node per zone. Absent by

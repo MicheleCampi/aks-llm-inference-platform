@@ -63,14 +63,16 @@ jobs:
             -backend-config="resource_group_name=rg-aks-llm-bootstrap" \
             -backend-config="storage_account_name=$TFSTATE_ACCOUNT"
       - name: terraform plan -destroy and the guard
+        shell: bash # with pipefail: a failed plan must fail through the redaction
         run: |
           export PATH="$PWD/.ci-bin:$PATH"
-          terraform plan -destroy -input=false -no-color -lock-timeout=120s -out=tfplan
+          terraform plan -destroy -input=false -no-color -lock-timeout=120s -out=tfplan 2>&1 | sed -uE -f ci/redact.sed
           terraform show -json tfplan > plan.json
           python3 ci/plan-guard.py plan.json --allow-destroy
       - name: terraform apply
+        shell: bash
         run: |
           export PATH="$PWD/.ci-bin:$PATH"
           echo "start $(date -u +%FT%TZ)"
-          terraform apply -input=false -no-color -lock-timeout=120s tfplan
+          terraform apply -input=false -no-color -lock-timeout=120s tfplan 2>&1 | sed -uE -f ci/redact.sed
           echo "end $(date -u +%FT%TZ)"

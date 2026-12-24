@@ -13,7 +13,7 @@
 #   check       the label policy is registered: MutatingAdmissionPolicy is
 #               served by this API server
 #
-# Usage: scripts/bootstrap-gitops.sh REV   (a release tag, e.g. v0.3.0)
+# Usage: scripts/bootstrap-gitops.sh REV   (a release tag, e.g. v0.3.1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REV=${1:?usage: $0 REV}
