@@ -5,7 +5,8 @@
 # state to watch.log and the probe's lines to probe-raw.jsonl (the
 # collector of eks live A-030, here in CI). Re-logs in with a fresh GitHub
 # OIDC token every 40 min (an Azure token from a federated login lasts about
-# an hour and cannot be refreshed without a new assertion).
+# an hour and cannot be refreshed without a new assertion), and after every
+# second failed read in a row.
 # Waits up to 30 minutes for the cluster, so it can start with the apply.
 # Ends after MINUTES, or when the teardown has started: inference-test had
 # pods and then three reads in a row find none, or twenty in a row fail (the
@@ -19,6 +20,9 @@ mkdir -p "$OUT"
 log() { echo "$*" | tee -a "$OUT/watch.log"; }
 login() {
   local t
+  # Without this, az may keep the old token from its cache and ask for a new
+  # one only after the GitHub assertion of this login has expired (Z-001, F2).
+  az account clear 2>/dev/null
   t=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
   az login --service-principal -u "$CLIENT_ID" -t "$TENANT_ID" --federated-token "$t" --only-show-errors --output none \
     && az account set -s "$SUBSCRIPTION_ID" \
@@ -33,7 +37,7 @@ done
 log "$(date -u +%FT%TZ) watcher start, $MINUTES min; can-i get pods/log in inference-test: $(kubectl auth can-i get pods --subresource=log -n inference-test 2>&1)"
 end=$(( $(date +%s) + MINUTES * 60 )); relog=$(( $(date +%s) + 2400 )); seen=0; gone=0; lost=0
 while [ "$(date +%s)" -lt "$end" ]; do
-  if [ "$(date +%s)" -ge "$relog" ]; then login && relog=$(( $(date +%s) + 2400 )) || log "$(date -u +%FT%TZ) relogin failed"; fi
+  if [ "$(date +%s)" -ge "$relog" ] || { [ "$lost" -ge 2 ] && [ $((lost % 2)) = 0 ]; }; then login && relog=$(( $(date +%s) + 2400 )) || log "$(date -u +%FT%TZ) relogin failed"; fi
   cp=$(az aks show -g $G -n $C --query '[currentKubernetesVersion,provisioningState]' -o tsv 2>/dev/null | paste -sd/)
   pools=$(az aks nodepool list -g $G --cluster-name $C --query '[].[name,currentOrchestratorVersion,provisioningState,count]' -o tsv 2>/dev/null | tr '\t' ':' | paste -sd' ')
   nodes=$(kubectl get nodes --no-headers 2>/dev/null | awk '{split($1,a,"-"); print a[3]"-"substr($1,length($1)-5)"="$2"/"$5}' | paste -sd' ')

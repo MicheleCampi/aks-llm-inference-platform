@@ -1,7 +1,7 @@
 # EKS and AKS, the same service: what changes
 
 Written before the session from the code of both repositories; the numbers
-column fills in from the evidence of Z-001. Each row names the file where it
+at the end were added after it. Each row names the file where it
 is decided, so it can be checked and explained.
 
 | Topic | EKS (eks-llm-inference-platform) | AKS (this repo) | Why it matters |
@@ -18,12 +18,16 @@ is decided, so it can be checked and explained.
 | People | IAM access entries | Entra ID + Azure RBAC for Kubernetes, local admin off | no shared kubeconfig |
 | Plan safety | read by a person before approval | `ci/plan-guard.py` refuses delete/replace | rule turned into a check |
 
-## Numbers (after Z-001)
+## Numbers
 
-| | EKS A-030 (2026-12-05) | AKS Z-001 |
+From [live A-030](https://github.com/MicheleCampi/eks-llm-inference-platform/blob/main/docs/evidence/live-a030-2026-12-05.md)
+and [session Z-001](evidence/session-z001-2026-12-24.md). One run each, on
+clusters of different size: only the failed requests compare directly.
+
+| | EKS A-030 (2026-12-05) | AKS Z-001 (2026-12-24) |
 |---|---|---|
-| Failed requests | 0 of 350 (rolling update + upgrade) | (upgrade only, ADR 0004) |
-| Control plane 1.36 -> 1.37 | ~7 min (17:55 -> 18:01:54 ACTIVE) | |
-| Model nodes on 1.37 | ~13 min (drift, D1) | |
-| Weight load per pod | 4.3-5.2 s from S3 | |
-| Billable time, cost | ~1 h 39 min, 1.48 USD gross | |
+| Failed requests | 0 of 350 (rolling update + upgrade) | 0 of 203 (upgrade only, ADR 0004) |
+| Control plane 1.36 -> 1.37 | 6 min 45 s from the approval | ~3 min 40 s from the approval |
+| Nodes on 1.37 | ~12 min (drift, each model pod moves once) | ~15 min 26 s (surge and reimage, each pod moves twice) |
+| Weights per pod | 4.3-5.2 s from S3, same region | 9-10 s from Blob, another region |
+| Billable time, cost | ~1 h 39 min, 1.48 USD gross | 1 h 15 min, cost read the next day |
