@@ -154,7 +154,10 @@ budget line before approval.
 
 optim-dev, one line:
 
-    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 -f minutes=180
+    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref main -f session=Z-001 -f minutes=180
+
+The watcher runs from main (its fix of 2026-12-24 came after the tags; it
+changes nothing on Azure) and waits for the cluster by itself.
 
 Approve both in the Actions page (the apply first: that minute is T0, then
 print the clock). The apply job prints `sub: repo:...:environment:azure-live`;
@@ -225,7 +228,7 @@ After the destroy job, Cloud Shell:
 
 Must print `TEARDOWN CLEAN`. The bootstrap stays (storage, cents a month).
 
-The record (optim-dev; the watcher stops 3 minutes after the namespace is
+The record (optim-dev; the watcher stops about 2 minutes after the last pod is
 gone): download it, then the SLIs per window with the times read from
 `watch.log` and the job logs:
 
