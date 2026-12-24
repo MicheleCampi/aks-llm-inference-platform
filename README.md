@@ -15,8 +15,11 @@ what changes on AKS, and measures it. The comparison is partial: the session
 runs in a free trial, which has 4 vCPU, so one node carries what three did on
 EKS ([ADR 0004](docs/adr/0004-one-node-session-on-a-free-trial.md)).
 
-**Status: not run yet.** Code and checks are ready at cost 0. Nothing below
-is a result until the evidence file of the session exists.
+**Status: run once, on 2026-12-24.** 203 requests during the in-place upgrade
+from 1.36.6 to 1.37.2, **0 failed, 0 retried**; p95 rose from 1.40 s to 4.63 s
+while the nodes changed. The cluster lived 1 h 15 min and is destroyed.
+Numbers, limits and what went wrong:
+[session evidence](docs/evidence/session-z001-2026-12-24.md).
 
 How it was built: an AI agent (Claude) writes the code; I design, decide,
 review, merge and run the sessions. Every claim here points to a file or a
@@ -59,6 +62,7 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
   weights, teardown check.
 - `docs/runbooks/session-z001.md`: the session, with its hypotheses written
   before the data, the clock and the stop rules.
+- `docs/evidence/`: what the session measured.
 
 ## Checks at cost 0
 
@@ -83,8 +87,7 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
 
 The session runs on a free trial's credit, with the spending limit on: the
 card is not charged. Expected use of the credit about 0.80 USD for 3 hours:
-one E2s_v5 at 0.134 USD/h in Sweden Central (azurespeed.com, read 2026-12-23,
-read again in the preflight), a second during the pool upgrade, managed OS
+one E2s_v5 at 0.141 USD/h in Spain Central (preflight of 2026-12-24), a second during the pool upgrade, managed OS
 disks, one public IP, the load balancer; AKS Free tier has no control plane
 fee.
 

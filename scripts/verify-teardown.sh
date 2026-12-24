@@ -16,6 +16,7 @@ n() { local q=$1 c; shift; c=$(az "$@" --query "$q" -o tsv 2>/dev/null); echo "$
 c=$(n 'length(@)' resource list -g rg-aks-llm-session); echo "session group resources: $c"; [ "$c" = 0 ] || left=1
 c=$(n "length([?starts_with(name, 'MC_')])" group list); echo "MC_ groups: $c"; [ "$c" = 0 ] || left=1
 c=$(n 'length(@)' resource list --tag "session=$S"); echo "resources tagged session=$S: $c"; [ "$c" = 0 ] || left=1
-c=$(n 'length(@)' disk list); echo "managed disks: $c"; [ "$c" = 0 ] || left=1
+# Not `az disk list`: the CLI of Cloud Shell wants a resource group there (Z-001).
+c=$(n 'length(@)' resource list --resource-type Microsoft.Compute/disks); echo "managed disks: $c"; [ "$c" = 0 ] || left=1
 c=$(n 'length(@)' network public-ip list); echo "public IPs: $c"; [ "$c" = 0 ] || left=1
 if [ "$left" = 0 ]; then echo "TEARDOWN CLEAN"; else echo "LEFT OVER: read the lines above before anything else"; exit 1; fi
