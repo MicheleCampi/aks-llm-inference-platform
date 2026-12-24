@@ -1,6 +1,6 @@
 name: apply
 
-# Build or change the session cluster from the release tag this run is dispatched on (--ref vX.Y.Z). Dispatching v0.4.0 on a cluster applied from v0.3.0 is the in-place upgrade 1.36 -> 1.37.
+# Build or change the session cluster from the release tag this run is dispatched on (--ref vX.Y.Z). Dispatching v0.4.1 on a cluster applied from v0.3.1 is the in-place upgrade 1.36 -> 1.37.
 # Credentials: GitHub OIDC into the CI application of bootstrap/ (federated
 # credential for environment azure-live only). No client secret exists.
 # The environment's required reviewer is the approval; ci/plan-guard.py then
@@ -11,6 +11,18 @@ on:
       session:
         description: Cost session id (platform-notes BUDGET, Azure section), e.g. Z-001
         required: true
+      location:
+        description: Region of a new cluster. Ignored when the cluster exists (an upgrade never moves it)
+        required: true
+        default: spaincentral
+      zone:
+        description: Zone of a new cluster's node (1, 2, 3 or none). Ignored when the cluster exists
+        required: true
+        default: "1"
+      size:
+        description: Size of a new cluster's node, 2 vCPU and 16 GB. Ignored when the cluster exists
+        required: true
+        default: Standard_E2s_v5
 
 permissions:
   contents: read
@@ -36,6 +48,9 @@ jobs:
       TFSTATE_ACCOUNT: ${{ secrets.AZURE_TFSTATE_STORAGE_ACCOUNT }}
       TF_VAR_models_storage_account_id: ${{ secrets.AZURE_MODELS_STORAGE_ACCOUNT_ID }}
       TF_VAR_session: ${{ inputs.session }}
+      TF_VAR_location: ${{ inputs.location }}
+      TF_VAR_system_zone: ${{ inputs.zone }}
+      TF_VAR_system_vm_size: ${{ inputs.size }}
       TF_IN_AUTOMATION: "1"
     steps:
       - name: Guard (release tag, session id, secrets set)
@@ -63,16 +78,18 @@ jobs:
             -backend-config="resource_group_name=rg-aks-llm-bootstrap" \
             -backend-config="storage_account_name=$TFSTATE_ACCOUNT"
       - name: terraform plan and the guard
+        shell: bash # with pipefail: a failed plan must fail through the redaction
         run: |
           export PATH="$PWD/.ci-bin:$PATH"
-          terraform plan -input=false -no-color -lock-timeout=120s -out=tfplan
+          terraform plan -input=false -no-color -lock-timeout=120s -out=tfplan 2>&1 | sed -uE -f ci/redact.sed
           terraform show -json tfplan > plan.json
           python3 ci/plan-guard.py plan.json
       - name: terraform apply
+        shell: bash
         run: |
           export PATH="$PWD/.ci-bin:$PATH"
           echo "start $(date -u +%FT%TZ)"
-          terraform apply -input=false -no-color -lock-timeout=120s tfplan
+          terraform apply -input=false -no-color -lock-timeout=120s tfplan 2>&1 | sed -uE -f ci/redact.sed
           echo "end $(date -u +%FT%TZ)"
           terraform output -no-color cluster_name
           terraform output -no-color kubernetes_version

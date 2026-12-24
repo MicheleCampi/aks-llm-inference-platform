@@ -34,8 +34,12 @@ its upgrade always needs a surge node, and system 2 + model 2 + surge 2 = 6.
   new replica first, and a third 6Gi replica does not fit 16 GB. The
   upgrade (G2) does not need it: AKS brings a second node.
 - `model_node_count = 2` brings back the layout of ADR 0001.
-- Sweden Central: Italy North does not offer the v5 sizes to this
-  subscription.
+- Region, zone and size (any x86 E2, 2 vCPU and 16 GB) are inputs of the
+  apply. Italy North does not offer the v5
+  sizes to this subscription; Sweden Central does, but refused new clusters
+  on 2026-12-24 (AKSCapacityHeavyUsage, which limits non-enterprise
+  subscriptions first). The weights stay in Sweden Central: about 1 GB read
+  across regions for each model pod.
 
 ## Consequences
 

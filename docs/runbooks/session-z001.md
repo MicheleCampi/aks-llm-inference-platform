@@ -4,13 +4,17 @@ Written 2026-12-23, before any Azure account exists. Budget: platform-notes
 BUDGET, Azure section, line Z-001: cap 5 USD, **at most 3 h 00 min from the
 apply approval**, approved by the owner on 2026-12-23.
 
-Two releases, both tagged before the session (v0.1.0 and v0.2.0 are the
+Two releases, both tagged before the session. v0.1.0 and v0.2.0 are the
 first design, two pools and 8 vCPU; the free trial opened on 2026-12-23 has
-4 vCPU and cannot raise them, so they are never applied):
+4 vCPU and cannot raise them, so they are never applied. v0.3.0 was
+dispatched on 2026-12-24 at 09:24Z and AKS refused the cluster: "Creating a
+new cluster is unavailable at this time in region swedencentral"
+(AKSCapacityHeavyUsage). v0.3.1 and v0.4.1 are the same with region, zone
+and size as inputs:
 
-- **v0.3.0**: Kubernetes 1.36, one node (ADR 0004). The cluster is created
+- **v0.3.1**: Kubernetes 1.36, one node (ADR 0004). The cluster is created
   from this tag.
-- **v0.4.0**: the same with `kubernetes_version = "1.37"`. Applied on the
+- **v0.4.1**: the same with `kubernetes_version = "1.37"`. Applied on the
   running cluster: that is the upgrade.
 
 Where each command runs:
@@ -28,19 +32,19 @@ Where each command runs:
    probe and the platform share one E2s_v5 (ADR 0004): the p95 is **not**
    comparable with EKS, the failed requests during the change are. Weights from `az://`, read
    through Workload ID (ADR 0003) with the label added by a policy (ADR 0002).
-2. **The upgrade is one Terraform apply** (v0.4.0): control plane, then the
+2. **The upgrade is one Terraform apply** (v0.4.1): control plane, then the
    pool. AKS adds a surge node on 1.37, cordons and drains the node,
    reimages it, then removes the surge node: every pod is expected to move
    twice. On EKS the model nodes were replaced by Karpenter drift, once.
 3. **What keeps the service up is the PDB**: a drain evicts one replica, and
    the second only when the first is Ready on the other node. Rehearsed on
    kind (`tests/rehearsal`), where the drains are `kubectl drain`.
-4. **ci/plan-guard.py refuses any delete or replace** in the v0.4.0 plan
+4. **ci/plan-guard.py refuses any delete or replace** in the v0.4.1 plan
    (EKS rule "any destroy or replace means no approval", now a check).
 
 ## Hypotheses (pre-registered)
 
-Windows as in A-030: **S0** 10 minutes of steady state; **U1** from the v0.4.0
+Windows as in A-030: **S0** 10 minutes of steady state; **U1** from the v0.4.1
 apply approval to the apply job's end, split by the watcher into **U1a**
 control plane and **U1b** node pool. The probe: two
 pods, one 8-token completion about every 6 s in total (32 on EKS: too much work for
@@ -53,7 +57,7 @@ one 2 vCPU node, see `tests/session/probe.yaml`).
   apart, never counted as successes.
 - **H5 (node pool)**: 0 non-200 in U1b, at least one Ready replica in every
   30-second line of the watcher, one node at the end, on 1.37.
-- **H6 (gate)**: the plan of v0.4.0 is in place only (plan-guard passes)
+- **H6 (gate)**: the plan of v0.4.1 is in place only (plan-guard passes)
   and `az aks get-upgrades` lists 1.37 before the dispatch.
 - **H7 (weights)**: every model pod of the session (2 at the start and
   the ones U1b moves) reads its weights from `az://` with the Hub off and is
@@ -77,7 +81,7 @@ time per pod; **O4** what AKS does that EKS did not (and the reverse).
 
 Printed once when the apply is approved (Cloud Shell or optim-dev):
 
-    read -rp 'Apply approved at (UTC, HH:MM): ' T; T0=$(date -u -d "today $T" +%s); for s in "platform Healthy by:35" "model Ready by:50" "v0.4.0 dispatched by:70" "teardown start:150" "destroy dispatched:160" "LIMIT:180"; do printf '%-26s %s UTC\n' "${s%:*}" "$(date -u -d @$((T0 + ${s##*:} * 60)) +%H:%M)"; done
+    read -rp 'Apply approved at (UTC, HH:MM): ' T; T0=$(date -u -d "today $T" +%s); for s in "platform Healthy by:35" "model Ready by:50" "v0.4.1 dispatched by:70" "teardown start:150" "destroy dispatched:160" "LIMIT:180"; do printf '%-26s %s UTC\n' "${s%:*}" "$(date -u -d @$((T0 + ${s##*:} * 60)) +%H:%M)"; done
 
 Rules, as A-030:
 
@@ -86,7 +90,7 @@ Rules, as A-030:
 - **Teardown starts at apply + 2 h 30 min whatever is running**, except a
   running Terraform apply, which is never cancelled: the teardown starts when
   it ends and the overrun is recorded.
-- plan-guard refusing v0.4.0: G2 not done.
+- plan-guard refusing v0.4.1: G2 not done.
 - The agent sets reminders in the thread at apply + 1 h 10 min, + 2 h 15 min,
   + 2 h 30 min and + 3 h 00 min.
 
@@ -97,7 +101,7 @@ Expected timeline:
 | + 12 min | cluster and pools created |
 | + 30 | Argo CD, label policy and operator Healthy |
 | + 45 | 2 replicas Ready (image ~1.8 GB per node, weights from Blob) |
-| + 55 | S0 done, v0.4.0 dispatched and approved |
+| + 55 | S0 done, v0.4.1 dispatched and approved |
 | + 100 | control plane and node on 1.37 |
 | + 110 | teardown |
 | + 125 | destroy done, TEARDOWN CLEAN |
@@ -150,11 +154,11 @@ Expected at the end of the job: 7 files, ~1.0 GB, under
 0g. **Prices read again**: the three `price` lines of 0c, written in the
 budget line before approval.
 
-## 1. Apply v0.3.0 and start the watcher (apply + 0 to + 15 min)
+## 1. Apply v0.3.1 and start the watcher (apply + 0 to + 15 min)
 
 optim-dev, one line:
 
-    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.0 -f session=Z-001 && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref main -f session=Z-001 -f minutes=180
+    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.3.1 -f session=Z-001 -f location=spaincentral && sleep 5 && gh workflow run session-watch.yml -R MicheleCampi/aks-llm-inference-platform --ref main -f session=Z-001 -f minutes=180
 
 The watcher runs from main (its fix of 2026-12-24 came after the tags; it
 changes nothing on Azure) and waits for the cluster by itself.
@@ -164,13 +168,17 @@ print the clock). The apply job prints `sub: repo:...:environment:azure-live`;
 if Entra refuses the login (AADSTS700213), the subject differs from the
 federated credential's: stop, record, nothing was created.
 
+If the apply fails with `AKSCapacityHeavyUsage`, the region is full: nothing
+was created, no clock runs. Dispatch again with the next region that passes
+the preflight (inputs `location`, `zone`, `size`). T0 is the approval of the apply that creates the cluster.
+
 ## 2. Platform (by apply + 35 min)
 
 Cloud Shell, after the apply job is green:
 
-    [ -d ~/aks ] || git clone -q https://github.com/MicheleCampi/aks-llm-inference-platform ~/aks; cd ~/aks && git fetch -q --tags origin && git checkout -q v0.3.0 && scripts/bootstrap-gitops.sh v0.3.0
+    [ -d ~/aks ] || git clone -q https://github.com/MicheleCampi/aks-llm-inference-platform ~/aks; cd ~/aks && git fetch -q --tags origin && git checkout -q v0.3.1 && scripts/bootstrap-gitops.sh v0.3.1
 
-Expected last line: `DONE: platform Healthy at v0.3.0`.
+Expected last line: `DONE: platform Healthy at v0.3.1`.
 
 ## 3. Model and probe (by apply + 50 min)
 
@@ -196,11 +204,11 @@ Then 10 minutes of S0. Meanwhile, H6:
 
 ## 4. (G1, the rolling update: not in this session, ADR 0004)
 
-## 5. G2: v0.4.0 in place (dispatch by apply + 70 min)
+## 5. G2: v0.4.1 in place (dispatch by apply + 70 min)
 
 optim-dev:
 
-    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.0 -f session=Z-001
+    gh workflow run apply.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.1 -f session=Z-001
 
 U1 starts at the approval. The job's plan step must print only `update`
 lines and pass the guard. The watcher records the phases; nothing to type
@@ -218,9 +226,9 @@ Terraform made:
 
     kubectl delete ns inference-test --wait=true && echo "namespace gone $(date -u +%FT%TZ)"
 
-optim-dev, the destroy (from v0.4.0 if section 5 ran, else v0.3.0):
+optim-dev, the destroy (from v0.4.1 if section 5 ran, else v0.3.1):
 
-    gh workflow run destroy.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.0 -f session=Z-001
+    gh workflow run destroy.yml -R MicheleCampi/aks-llm-inference-platform --ref v0.4.1 -f session=Z-001
 
 After the destroy job, Cloud Shell:
 
@@ -243,9 +251,9 @@ daily view (H9). Evidence in `docs/evidence/session-z001-<date>.md`.
 
 - **Apply + 2 h 30 min**: teardown, whatever is running, except a running
   Terraform apply.
-- The apply of v0.3.0 fails: read the error, destroy from v0.3.0, record.
+- The apply of v0.3.1 fails: read the error, destroy from v0.3.1, record.
 - Platform not Healthy 20 minutes after bootstrap-gitops starts and the
   cause not found in 15: record, teardown.
 - 2 replicas not Ready 20 minutes after the model apply: record (H7
   refuted, with the diagnostic), teardown.
-- plan-guard refuses v0.4.0, or H6 lists no 1.37: G2 not done.
+- plan-guard refuses v0.4.1, or H6 lists no 1.37: G2 not done.

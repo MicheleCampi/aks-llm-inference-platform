@@ -14,8 +14,22 @@ variable "resource_group_name" {
   default     = "rg-aks-llm-session"
 }
 
+variable "location" {
+  description = "Region of the cluster, read at its creation only. Chosen at dispatch because AKS can refuse new clusters in a busy region (AKSCapacityHeavyUsage), non-enterprise subscriptions first. European regions only."
+  type        = string
+  default     = "spaincentral"
+
+  validation {
+    condition = contains([
+      "francecentral", "germanywestcentral", "italynorth", "northeurope", "norwayeast",
+      "polandcentral", "spaincentral", "swedencentral", "switzerlandnorth", "westeurope",
+    ], var.location)
+    error_message = "location is a European region of the list in variables.tf."
+  }
+}
+
 variable "kubernetes_version" {
-  description = "Kubernetes minor version of the control plane and of both node pools. A minor alias: AKS picks its latest GA patch. Moved by a release tag, never by hand (v0.3.0 = 1.36, v0.4.0 = 1.37: that move is the in-place upgrade of the session)."
+  description = "Kubernetes minor version of the control plane and of both node pools. A minor alias: AKS picks its latest GA patch. Moved by a release tag, never by hand (v0.3.1 = 1.36, v0.4.1 = 1.37: that move is the in-place upgrade of the session)."
   type        = string
   default     = "1.37"
 
@@ -56,9 +70,25 @@ variable "models_service_account" {
 }
 
 variable "system_vm_size" {
-  description = "VM size of the system pool. Default: the one-node session of a free trial (4 vCPU in all, ADR 0004), where this node runs everything: 2 vCPU for the quota, 16 GB for two model replicas plus one during a rolling update. With a model pool, Standard_D2s_v5 is enough."
+  description = "Size of the one node, read at the cluster's creation only: 2 vCPU for a free trial's quota, 16 GB for two 6 Gi replicas (ADR 0004). Chosen at dispatch, like the region: a subscription is not offered every size everywhere. x86 only (the vLLM image)."
   type        = string
   default     = "Standard_E2s_v5"
+
+  validation {
+    condition     = can(regex("^Standard_E2(a|d)*s?_v[3-7]$", var.system_vm_size))
+    error_message = "system_vm_size is an x86 E2 size (2 vCPU, 16 GB), e.g. Standard_E2s_v5 or Standard_E2as_v5."
+  }
+}
+
+variable "system_zone" {
+  description = "Availability zone of the node, read at the cluster's creation only. \"none\": Azure places it, for a region without zones or with some closed to the subscription."
+  type        = string
+  default     = "1"
+
+  validation {
+    condition     = contains(["1", "2", "3", "none"], var.system_zone)
+    error_message = "system_zone is \"1\", \"2\", \"3\" or \"none\"."
+  }
 }
 
 variable "model_vm_size" {
