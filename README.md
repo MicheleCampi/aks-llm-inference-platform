@@ -85,11 +85,11 @@ What differs, and why, is in the [ADRs](docs/adr/) and in
 
 ## Cost
 
-The session runs on a free trial's credit, with the spending limit on: the
-card is not charged. Expected use of the credit about 0.80 USD for 3 hours:
-one E2s_v5 at 0.141 USD/h in Spain Central (preflight of 2026-12-24), a second during the pool upgrade, managed OS
-disks, one public IP, the load balancer; AKS Free tier has no control plane
-fee.
+**The session of 2026-12-24 cost 0.31 USD** for 1 h 15 min, against a cap of
+5 USD: 0.19 for the machines, 0.11 for reading the model from another region,
+0.01 for the public IP ([breakdown](docs/evidence/session-z001-2026-12-24.md#cost-h9)).
+It ran on a free trial's credit with the spending limit on, so the card is not
+charged. AKS Free tier has no control plane fee.
 
 ## Licence
 
