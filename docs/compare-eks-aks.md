@@ -30,4 +30,4 @@ clusters of different size: only the failed requests compare directly.
 | Control plane 1.36 -> 1.37 | 6 min 45 s from the approval | ~3 min 40 s from the approval |
 | Nodes on 1.37 | ~12 min (drift, each model pod moves once) | ~15 min 26 s (surge and reimage, each pod moves twice) |
 | Weights per pod | 4.3-5.2 s from S3, same region | 9-10 s from Blob, another region |
-| Billable time, cost | ~1 h 39 min, 1.48 USD gross | 1 h 15 min, cost read the next day |
+| Billable time, cost | ~1 h 39 min, 1.48 USD gross | 1 h 15 min, 0.31 USD gross (smaller cluster; a third is weights read across regions) |
